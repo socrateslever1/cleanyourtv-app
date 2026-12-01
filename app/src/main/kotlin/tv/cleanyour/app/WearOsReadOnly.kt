@@ -61,7 +61,7 @@ internal object WearOsReadOnly {
         features.lineSequence().any { it.trim() == "feature:android.hardware.type.watch" }
 
     enum class Kind { WATCH, OTHER, UNAVAILABLE }
-    data class Inspection(val kind: Kind, val message: String)
+    data class Inspection(val kind: Kind, val message: String, val inventory: WearInventorySnapshot? = null)
     data class Candidate(val host: String, val name: String?, val classic: Boolean, val tls: Boolean)
 
     // mDNS identifies the ADB transport, not the operating system. Only an authenticated
@@ -79,7 +79,7 @@ internal object WearOsReadOnly {
         .distinctBy { it.host }.sortedBy { it.host }.take(12).toList()
 
     @OptIn(RawShell::class)
-    suspend fun inspect(graph: AppGraph, ip: String, prompt: Boolean): Inspection = withContext(Dispatchers.IO) {
+    suspend fun inspect(graph: AppGraph, ip: String, prompt: Boolean, includeInventory: Boolean = false): Inspection = withContext(Dispatchers.IO) {
         if (!localIpv4(ip)) return@withContext Inspection(Kind.UNAVAILABLE, "Informe um endereço IPv4 privado válido na sua rede.")
         // Separate session manager: a watch inspection must not adopt or close a live TV session.
         val manager = AdbSessionManager(PlainSocketFactory(), graph.signer, clock = graph.clock, scope = graph.workScope)
@@ -112,10 +112,18 @@ internal object WearOsReadOnly {
                         Regex("""(?m)^MemAvailable:\s+(\d+)\s+kB\b""")
                             .find(ramInfo.stdout)?.groupValues?.get(1)?.toLongOrNull()
                     } else null
+                    val inventory = if (includeInventory) {
+                        val inventorySpec = ExecSpec(timeoutMs = 15_000L, idleTimeoutMs = 6_000L,
+                            stdoutCap = WearInventorySnapshot.MAX_BYTES, retry = RetryClass.IDEMPOTENT_READ)
+                        val thirdParty = session.exec(ShellLine(WearInventorySnapshot.THIRD_PARTY_COMMAND), inventorySpec)
+                        val system = session.exec(ShellLine(WearInventorySnapshot.SYSTEM_COMMAND), inventorySpec)
+                        if (thirdParty.exit == 0 && system.exit == 0 && !thirdParty.truncated && !system.truncated)
+                            WearInventorySnapshot.parse(thirdParty.stdout, system.stdout) else null
+                    } else null
                     Inspection(Kind.WATCH, "Wear OS identificado: $model\nBase Android: $os\nArmazenamento (KB):\n$storage\n" +
                         "Bateria: " + (batteryLevel?.let { "$it%" } ?: "indisponível") + "\n" +
                         "RAM disponível: " + (availableRamKb?.let { "$it KiB" } ?: "indisponível") + "\n\n" +
-                        "Diagnóstico somente leitura. Nenhum aplicativo ou serviço foi alterado.")
+                        "Diagnóstico somente leitura. Nenhum aplicativo ou serviço foi alterado.", inventory)
                 }
             }
         } catch (e: CancellationException) {
@@ -132,6 +140,7 @@ internal object WearOsReadOnly {
 internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
     var host by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<String?>(null) }
+    var snapshot by remember { mutableStateOf<WearInventorySnapshot?>(null) }
     var busy by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf<Map<String, FoundTv>>(emptyMap()) }
     var checked by remember { mutableStateOf<Map<String, WearOsReadOnly.Inspection>>(emptyMap()) }
@@ -148,6 +157,7 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
     LaunchedEffect(graph, scan) {
         devices = emptyMap()
         checked = emptyMap()
+        snapshot = null
         graph.discovery.discover().collect { event ->
             when (event) {
                 is DiscoveryEvent.Found -> devices = devices + (event.tv.host to event.tv)
@@ -161,6 +171,7 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                     if (!onWifi) {
                         devices = emptyMap()
                         checked = emptyMap()
+                        snapshot = null
                     }
                 }
             }
@@ -181,6 +192,8 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
     // Ports are different: pairing endpoint is temporary; connect endpoint is the actual ADB server.
     fun selectWireless(address: String) {
         wirelessHost = address
+        pairedHost = null
+        snapshot = null
         pairingCode = ""
         pairingPort = devices[address]?.pairingService?.port?.toString().orEmpty()
         connectionPort = devices[address]?.connectService?.port?.toString().orEmpty()
@@ -191,9 +204,11 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
         if (busy) return
         busy = true
         result = null
+        snapshot = null
         scope.launch {
             try {
-                val inspection = WearOsWireless.inspect(context, address, port)
+                val inspection = WearOsWireless.inspect(context, address, port, includeInventory = true)
+                if (onWifi) snapshot = inspection.inventory
                 if (address in devices) checked = checked + (address to inspection)
                 result = inspection.message
             } finally { busy = false }
@@ -223,6 +238,7 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
         if (busy || !WearOsReadOnly.localIpv4(address) || !WearOsWireless.validCode(code)) return
         pairingCode = ""
         busy = true
+        snapshot = null
         result = "Pareando o relógio…"
         scope.launch {
             try {
@@ -241,9 +257,11 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
         busy = true
         host = address
         result = null
+        snapshot = null
         scope.launch {
             try {
-                val inspection = WearOsReadOnly.inspect(graph, address, prompt = true)
+                val inspection = WearOsReadOnly.inspect(graph, address, prompt = true, includeInventory = true)
+                if (onWifi) snapshot = inspection.inventory
                 if (address in devices) checked = checked + (address to inspection)
                 result = if (address in candidates.map { it.host } && inspection.kind == WearOsReadOnly.Kind.WATCH) null else inspection.message
             } finally {
@@ -266,6 +284,8 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                     val inspection = checked[candidate.host]
                     if (inspection?.kind == WearOsReadOnly.Kind.WATCH) {
                         Text(inspection.message)
+                        if (candidate.tls) TextButton(enabled = !busy, onClick = { selectWireless(candidate.host) }) { Text("Conectar e consultar aplicativos") }
+                        else TextButton(enabled = !busy, onClick = { inspect(candidate.host) }) { Text("Consultar aplicativos") }
                     } else {
                         Text("${candidate.name ?: "Dispositivo ADB"} — ${candidate.host}")
                         when {
@@ -284,7 +304,7 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                 Text("No relógio, abra Opções do desenvolvedor > Depuração sem fio. Selecione o dispositivo encontrado acima ou informe o endereço manualmente.")
                 Text("Conexão sem fio (Wear OS moderno)")
                 OutlinedTextField(value = wirelessHost, onValueChange = {
-                    wirelessHost = it.take(15); pairedHost = null; pairingCode = ""
+                    wirelessHost = it.take(15); pairedHost = null; pairingCode = ""; snapshot = null
                     pairingPort = ""; connectionPort = ""
                 }, label = { Text("IP do relógio") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = pairingPort, onValueChange = { pairingPort = it.filter { ch -> ch in '0'..'9' }.take(5) },
@@ -307,7 +327,7 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                 Text("Conexão clássica (alternativa TCP 5555)")
                 OutlinedTextField(
                     value = host,
-                    onValueChange = { host = it.take(15) },
+                    onValueChange = { host = it.take(15); snapshot = null },
                     label = { Text("IP do relógio") },
                     placeholder = { Text("192.168.1.50") },
                     singleLine = true,
@@ -316,6 +336,7 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                 )
                 if (busy) Text("Aguardando autorização ou lendo dados do sistema…")
                 result?.let { Text(it) }
+                snapshot?.let { WearInventoryPanel(it) }
                 Text("Protegidos: sensores, serviços de saúde, Bluetooth, pareamento, chamadas, notificações, SOS, pagamentos, relógio e atualizações. A limpeza de Wear OS permanece bloqueada nesta versão.")
             }
         },

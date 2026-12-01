@@ -36,6 +36,26 @@ class WearPackageInventoryTest {
         assertEquals(Category.PROTECTED, entries.last().verdict.category)
     }
 
+    @Test fun systemClassificationWinsWhenSourcesDisagree() {
+        val entries = WearPackageInventory.inventory(
+            "package:/data/app/base.apk=com.example.overlap",
+            "package:com.example.overlap")
+        assertEquals(1, entries.size)
+        assertEquals(Category.SYSTEM_REVIEW_ONLY, entries.single().verdict.category)
+        assertNull(WearPackageInventory.uninstallCommand(entries.single()))
+    }
+
+    @Test fun forgedVerdictCannotRemoveProtectedOrSystemPackage() {
+        val forged = WearPackagePolicy.Verdict(Category.USER_REMOVABLE, "test")
+        for (pkg in listOf(
+            WearPackagePolicy.Package("com.google.android.gms", false),
+            WearPackagePolicy.Package("com.example.system", true),
+            WearPackagePolicy.Package("com.example;invalid", false)
+        )) {
+            assertNull(WearPackageInventory.uninstallCommand(WearPackageInventory.Entry(pkg, forged)))
+        }
+    }
+
     @Test fun uninstallCommandOnlyForUserRemovable() {
         val entries = WearPackageInventory.inventory(thirdParty, system)
         val removable = entries.filter { it.verdict.category == Category.USER_REMOVABLE }
