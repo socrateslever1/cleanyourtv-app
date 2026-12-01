@@ -12,6 +12,16 @@ class WearOsReadOnlyTest {
     private fun device(host: String, sources: Set<DiscoverySource>, open: Boolean? = null,
         tls: ServiceRef? = null) = FoundTv(host, null, null, sources, open, null, tls, 0L)
 
+    @Test fun validatesWirelessPortAndPairingCode() {
+        assertEquals(37123, WearOsWireless.port("37123"))
+        assertEquals(null, WearOsWireless.port("5555"))
+        assertEquals(null, WearOsWireless.port("65536"))
+        assertEquals(null, WearOsWireless.port("1;2"))
+        assertTrue(WearOsWireless.validCode("012345"))
+        assertFalse(WearOsWireless.validCode("12345"))
+        assertFalse(WearOsWireless.validCode("12345a"))
+    }
+
     @Test fun confirmsWatchOnlyFromExactFeature() {
         assertTrue(WearOsReadOnly.featureOfWatch("feature:android.hardware.type.watch\r\nfeature:android.hardware.bluetooth"))
         assertFalse(WearOsReadOnly.featureOfWatch("feature:android.hardware.type.watch.fake"))
