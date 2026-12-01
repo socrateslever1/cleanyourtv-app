@@ -57,6 +57,16 @@ internal object WearPackagePolicy {
         "com.samsung.android.ota",
         "com.sec.android.app.sysscope",
         "com.sec.android.fotaprovider",
+        // Knox enrollment/management. Seen as a user-installed package on a real Galaxy Watch 7
+        // (com.sds.emm.cloud.knox.samsung), so it must be protected by name, not only by "system".
+        "com.sds.emm",
+        "com.samsung.android.knox",
+        "com.samsung.knox",
+        // Google Wallet (NFC payments) is a user-installed package on Wear OS, unlike Samsung Pay.
+        "com.google.android.apps.walletnfcrel",
+        // Find My Device / Find My Watch: lets the owner locate or lock a lost watch.
+        "com.google.android.apps.adm",
+        "com.samsung.android.watch.findmywatch",
     )
 
     fun classify(pkg: Package): Verdict {
