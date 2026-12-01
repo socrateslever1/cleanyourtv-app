@@ -17,6 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,9 +44,8 @@ import tv.cleanyour.core.session.RetryClass
  * This operation reads only fixed Android properties on an explicitly authorized
  * ADB-over-TCP connection; it cannot disable, uninstall or install anything.
  *
- * Wireless debugging with pairing codes requires a TLS pairing implementation
- * not present in the app; classic TCP 5555 must first be enabled on the watch by
- * an authorized user's computer, then disabled after the inspection.
+ * The classic ADB transport and modern wireless-debugging transport are separate.
+ * Both paths verify the device type before reading diagnostics.
  */
 internal object WearOsReadOnly {
     fun localIpv4(value: String): Boolean {
@@ -85,7 +88,7 @@ internal object WearOsReadOnly {
             when (val found = if (prompt) manager.open(endpoint, null) {} else manager.openWithoutPrompt(endpoint)) {
                 is OpenResult.Failed -> Inspection(Kind.UNAVAILABLE,
                     "Não foi possível verificar o dispositivo. Autorize a depuração ADB no relógio. " +
-                        "O pareamento TLS por código ainda não é suportado.")
+                        "Para depuração sem fio moderna, use o pareamento por código.")
                 is OpenResult.Ok -> {
                     val session = found.session
                     val spec = ExecSpec(timeoutMs = 10_000L, idleTimeoutMs = 6_000L,
@@ -135,6 +138,12 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
     var onWifi by remember { mutableStateOf(graph.discovery.network().value.onWifi) }
     var scan by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
+    var wirelessHost by remember { mutableStateOf("") }
+    var pairingPort by remember { mutableStateOf("") }
+    var connectionPort by remember { mutableStateOf("") }
+    var pairingCode by remember { mutableStateOf("") }
+    var pairedHost by remember { mutableStateOf<String?>(null) }
     val candidates = WearOsReadOnly.candidates(devices.values)
     LaunchedEffect(graph, scan) {
         devices = emptyMap()
@@ -166,6 +175,64 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                 val inspection = WearOsReadOnly.inspect(graph, candidate.host, prompt = false)
                 if (candidate.host in devices) checked = checked + (candidate.host to inspection)
             }
+        }
+    }
+
+    // Ports are different: pairing endpoint is temporary; connect endpoint is the actual ADB server.
+    fun selectWireless(address: String) {
+        wirelessHost = address
+        pairingCode = ""
+        pairingPort = devices[address]?.pairingService?.port?.toString().orEmpty()
+        connectionPort = devices[address]?.connectService?.port?.toString().orEmpty()
+        result = null
+    }
+
+    fun connectWireless(address: String, port: Int) {
+        if (busy) return
+        busy = true
+        result = null
+        scope.launch {
+            try {
+                val inspection = WearOsWireless.inspect(context, address, port)
+                if (address in devices) checked = checked + (address to inspection)
+                result = inspection.message
+            } finally { busy = false }
+        }
+    }
+
+    // An already selected and successfully paired watch can connect as soon as mDNS
+    // publishes its real connection endpoint. Never use the pairing port to connect.
+    val announcedConnect = devices[wirelessHost]?.connectService?.port
+    val announcedPair = devices[wirelessHost]?.pairingService?.port
+    LaunchedEffect(wirelessHost, announcedPair, announcedConnect) {
+        announcedPair?.let { pairingPort = it.toString() }
+        announcedConnect?.let { connectionPort = it.toString() }
+    }
+    LaunchedEffect(pairedHost, announcedConnect, busy) {
+        if (!busy && pairedHost == wirelessHost && announcedConnect != null &&
+            WearOsWireless.port(announcedConnect.toString()) != null) {
+            pairedHost = null
+            connectWireless(wirelessHost, announcedConnect)
+        }
+    }
+
+    fun pairWireless() {
+        val address = wirelessHost.trim()
+        val port = WearOsWireless.port(pairingPort) ?: return
+        val code = pairingCode
+        if (busy || !WearOsReadOnly.localIpv4(address) || !WearOsWireless.validCode(code)) return
+        pairingCode = ""
+        busy = true
+        result = "Pareando o relógio…"
+        scope.launch {
+            try {
+                if (WearOsWireless.pair(context, address, port, code)) {
+                    pairedHost = address
+                    result = "Pareamento concluído. Aguardando a porta de conexão. Se ela não aparecer, informe a porta exibida na tela principal da depuração sem fio."
+                } else {
+                    result = "Pareamento não concluído. Gere um novo código no relógio e confirme a porta de pareamento."
+                }
+            } finally { busy = false }
         }
     }
 
@@ -206,13 +273,38 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                             candidate.classic -> TextButton(enabled = !busy, onClick = { inspect(candidate.host) }) {
                                 Text("Autorizar e identificar")
                             }
-                            candidate.tls -> Text("Depuração sem fio encontrada. Wear OS ainda não confirmado: o pareamento TLS por código não é suportado nesta versão.")
+                            candidate.tls -> TextButton(enabled = !busy, onClick = { selectWireless(candidate.host) }) {
+                                Text("Conectar por depuração sem fio")
+                            }
                             else -> Text("Aguardando porta ADB 5555.")
                         }
                     }
                 }
                 TextButton(enabled = !busy, onClick = { scan++ }) { Text("Buscar novamente") }
-                Text("Se o relógio não anunciar o ADB na rede, informe o IP manualmente. A porta TCP 5555 deve estar habilitada por um computador previamente autorizado.")
+                Text("No relógio, abra Opções do desenvolvedor > Depuração sem fio. Selecione o dispositivo encontrado acima ou informe o endereço manualmente.")
+                Text("Conexão sem fio (Wear OS moderno)")
+                OutlinedTextField(value = wirelessHost, onValueChange = {
+                    wirelessHost = it.take(15); pairedHost = null; pairingCode = ""
+                    pairingPort = ""; connectionPort = ""
+                }, label = { Text("IP do relógio") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = pairingPort, onValueChange = { pairingPort = it.filter { ch -> ch in '0'..'9' }.take(5) },
+                    label = { Text("Porta de pareamento") }, singleLine = true, enabled = !busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = pairingCode, onValueChange = { pairingCode = it.filter { ch -> ch in '0'..'9' }.take(6) },
+                    label = { Text("Código de seis dígitos") }, singleLine = true, enabled = !busy,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                TextButton(enabled = !busy && WearOsReadOnly.localIpv4(wirelessHost) &&
+                    WearOsWireless.port(pairingPort) != null && WearOsWireless.validCode(pairingCode),
+                    onClick = { pairWireless() }) { Text("Parear relógio") }
+                OutlinedTextField(value = connectionPort, onValueChange = { connectionPort = it.filter { ch -> ch in '0'..'9' }.take(5) },
+                    label = { Text("Porta de conexão (tela principal do relógio)") }, singleLine = true, enabled = !busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                TextButton(enabled = !busy && WearOsReadOnly.localIpv4(wirelessHost) && WearOsWireless.port(connectionPort) != null,
+                    onClick = { WearOsWireless.port(connectionPort)?.let { pairedHost = null; connectWireless(wirelessHost.trim(), it) } }) {
+                    Text("Conectar relógio")
+                }
+                Text("Conexão clássica (alternativa TCP 5555)")
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it.take(15) },
