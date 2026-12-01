@@ -81,6 +81,10 @@ class AdbSessionManager(
     override suspend fun open(endpoint: Endpoint, expected: TvId?, onAwaitingAllow: suspend (fingerprint: String) -> Unit): OpenResult =
         withContext(dispatcher) { openOnDispatcher(endpoint, expected, onAwaitingAllow) }
 
+    /** Inspect a discovered endpoint only if it already trusts our ADB key. Never prompts for authorization. */
+    suspend fun openWithoutPrompt(endpoint: Endpoint): OpenResult =
+        withContext(dispatcher) { openOnDispatcher(endpoint, null, {}, sendPublicKey = false) }
+
     // RFC-RECONNECT-1: the signature only, never the public key (no Allow dialog on a TV that never allowed us).
     override suspend fun openKnown(endpoint: Endpoint, expected: TvId): OpenResult =
         withContext(dispatcher) { openOnDispatcher(endpoint, expected, {}, sendPublicKey = false) }

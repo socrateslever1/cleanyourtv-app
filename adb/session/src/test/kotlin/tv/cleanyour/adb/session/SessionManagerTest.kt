@@ -112,6 +112,20 @@ class SessionManagerTest {
         assertEquals(0, same.adbd.prompts.get())
     }
 
+    @Test fun discoveryWithoutPromptRequiresExistingTrustAndDoesNotAssumeIdentity() = runTest {
+        val untrusted = Rig(this, faults = Faults().apply { allow = AllowBehaviour.Allow(afterMs = 1_000) }, trusted = false)
+        assertEquals(AdbError.Auth.Denied, assertIs<OpenResult.Failed>(
+            untrusted.manager.openWithoutPrompt(untrusted.endpoint)).error)
+        assertEquals(0, untrusted.adbd.prompts.get())
+        assertTrue(untrusted.manager.states.value.isEmpty())
+        val trusted = Rig(this)
+        val opened = assertIs<OpenResult.Ok>(trusted.manager.openWithoutPrompt(trusted.endpoint))
+        assertEquals(TvId(trusted.tv.tvIdHex()), opened.session.tvId)
+        assertEquals(0, trusted.adbd.prompts.get())
+        trusted.manager.closeAll()
+        assertTrue(trusted.manager.states.value.isEmpty())
+    }
+
     @Test fun openingTheSameTvAgainAdoptsTheNewConnection() = runTest {
         val rig = Rig(this)
         val first = rig.open()
