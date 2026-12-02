@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,12 +106,14 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
     var bridgeInstalled by remember(tvId) { mutableStateOf(false) }
     var bridgeSessionKey by remember(tvId) { mutableStateOf<String?>(null) }
     var bridgeStarting by remember(tvId) { mutableStateOf(false) }
+    // Observed, not read once: a StateFlow's value must not be read directly in composition.
+    val registeredTvs by graph.tvs.tvs.collectAsState()
     // Prefer the verified, current ADB endpoint. The TV's DHCP address may
     // have changed since the first time this device was registered.
     val bridgeHost = (
         (session?.state?.value as? tv.cleanyour.core.model.ConnectionState.Connected)
             ?.endpoint?.host
-            ?: graph.tvs.tvs.value.firstOrNull { it.id == tvId }?.endpoints
+            ?: registeredTvs.firstOrNull { it.id == tvId }?.endpoints
                 ?.filterIsInstance<Endpoint.PlainTcp>()?.firstOrNull()?.host
         ).orEmpty()
     // TextureView composites beneath Compose overlays correctly. An opaque
