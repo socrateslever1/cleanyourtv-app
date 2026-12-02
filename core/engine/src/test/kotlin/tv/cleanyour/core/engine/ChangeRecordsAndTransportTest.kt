@@ -107,6 +107,11 @@ class SingleCallSiteLintTest {
                 if (calls != 1 || passThrough != 1) offenders += "$path ($calls, not a pure pass-through)"
                 continue
             }
+            if (path == TV_INTERACTIVE) {
+                if (calls != 1 || Regex("""session\.exec\(ShellLine\(command\), spec\)""").findAll(text).count() != 1 ||
+                    !text.contains("private suspend fun send(")) offenders += "$path (interactive TV boundary violated)"
+                continue
+            }
             if (path == "app/src/main/kotlin/tv/cleanyour/app/WearOsReadOnly.kt") {
                 // Explicit, bounded exception for the fixed read-only Wear OS probes: six literal lines
                 // plus the two package listings, whose commands are constants that must stay read-only.
@@ -148,7 +153,7 @@ class SingleCallSiteLintTest {
             if (!text.contains("RawShell")) continue
             val path = rel(f)
             if (path.startsWith(SESSION_MAIN)) { session += path to text; continue }
-            if (path !in allowed && path != "app/src/main/kotlin/tv/cleanyour/app/WearOsReadOnly.kt" && prefixes.none { path.startsWith(it) }) offenders += path
+            if (path !in allowed && path != TV_INTERACTIVE && path != "app/src/main/kotlin/tv/cleanyour/app/WearOsReadOnly.kt" && prefixes.none { path.startsWith(it) }) offenders += path
         }
         assertEquals(emptyList(), offenders, "RawShell opted in outside the allowlist")
         // RFC-W2-1: `:adb:session` has exactly one opt-in, on `internal object SessionLines`, for its
@@ -191,6 +196,7 @@ class SingleCallSiteLintTest {
     }
 
     private companion object {
+        const val TV_INTERACTIVE = "core/engine/src/main/kotlin/tv/cleanyour/core/engine/TvInteractiveCommands.kt"
         const val SESSION_MAIN = "adb/session/src/main/"
     }
 }

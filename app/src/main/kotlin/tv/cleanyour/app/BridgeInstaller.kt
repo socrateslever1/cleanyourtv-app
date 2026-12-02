@@ -11,11 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tv.cleanyour.core.model.BlobRef
-import tv.cleanyour.core.model.RawShell
 import tv.cleanyour.core.model.Sha256
-import tv.cleanyour.core.model.ShellLine
+import tv.cleanyour.core.engine.TvInteractiveCommands
 import tv.cleanyour.core.model.TvId
-import tv.cleanyour.core.session.ExecSpec
 import tv.cleanyour.core.session.InstallOutcome
 
 /**
@@ -26,17 +24,13 @@ internal object BridgeInstaller {
     private const val ASSET = "bridge/CleanYourTVBridge.apk"
     private const val MAX_APK = 8L * 1024 * 1024
     data class Result(val installed: Boolean, val message: String)
-
-    @OptIn(RawShell::class)
     suspend fun installed(graph: AppGraph, id: TvId): Boolean = withContext(Dispatchers.IO) {
         val session = graph.access.live(id) ?: return@withContext false
-        val response = session.exec(ShellLine("pm path tv.cleanyour.bridge"),
-            ExecSpec(timeoutMs = 8_000, stdoutCap = 1024, stderrCap = 1024))
-        response.exit == 0 && response.stdout.lineSequence().any { it.startsWith("package:") }
+        val response = TvInteractiveCommands.bridgePath(session)
+        response.exit == 0 && !response.truncated && response.stdout.lineSequence().any { it.startsWith("package:") }
     }
 
     @Suppress("DEPRECATION")
-    @OptIn(RawShell::class)
     suspend fun install(context: Context, graph: AppGraph, id: TvId,
                         progress: (Int) -> Unit): Result = withContext(Dispatchers.IO) {
         val session = graph.access.live(id)
@@ -76,12 +70,7 @@ internal object BridgeInstaller {
                 !apk.signingInfo?.apkContentsSigners.isNullOrEmpty()
             else !apk.signatures.isNullOrEmpty()
             if (!isSigned) throw IllegalStateException("APK não possui assinatura válida.")
-            val features = session.exec(ShellLine("pm list features"),
-                ExecSpec(timeoutMs = 10_000, stdoutCap = 64 * 1024))
-            if (features.exit != 0 || features.truncated ||
-                features.stdout.contains("feature:android.hardware.type.watch") ||
-                (!features.stdout.contains("feature:android.software.leanback") &&
-                    !features.stdout.contains("feature:android.hardware.type.television"))) {
+            if (!TvInteractiveCommands.isTv(session)) {
                 throw IllegalStateException("O dispositivo não foi identificado como Android TV.")
             }
             val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }

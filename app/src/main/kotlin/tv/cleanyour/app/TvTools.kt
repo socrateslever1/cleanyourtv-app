@@ -24,11 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import tv.cleanyour.core.model.RawShell
-import tv.cleanyour.core.model.ShellLine
+import tv.cleanyour.core.engine.TvInteractiveCommands
 import tv.cleanyour.core.model.TvId
-import tv.cleanyour.core.session.ExecSpec
-import tv.cleanyour.core.session.RetryClass
 import java.util.Locale
 
 /** Bounded, explicit ADB operations. No shell input except a validated package name. */
@@ -36,8 +33,6 @@ internal object TvTools {
     private val PACKAGE = Regex("""[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+""")
     private val ACTIVITY = Regex("""(?:realActivity=|cmp=)([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+)/""")
     private val RAM = Regex("""(?m)^MemAvailable:\s+(\d+)\s+kB\b""")
-    private val READ = ExecSpec(timeoutMs = 12000, idleTimeoutMs = 6000, stdoutCap = 65536,
-        stderrCap = 1024, retry = RetryClass.IDEMPOTENT_READ)
 
     fun validPackage(pkg: String): Boolean = pkg.length <= 180 && PACKAGE.matches(pkg)
 
@@ -63,39 +58,26 @@ internal object TvTools {
                 " GiB. RAM disponível: " + (ram?.let { gib(it) + " GiB" } ?: "indisponível") + "."
         }
     }
-
-    @OptIn(RawShell::class)
-    private suspend fun verifyTv(graph: AppGraph, id: TvId): Unit {
-        val session = graph.access.live(id) ?: error("TV desconectada. Reconecte para usar estas ferramentas.")
-        val f = session.exec(ShellLine("pm list features"), READ)
-        if (f.exit != 0 || f.truncated) error("Não foi possível confirmar a plataforma.")
-        val features = f.stdout.lineSequence().map { it.trim() }.toSet()
-        if ("feature:android.hardware.type.watch" in features ||
-            ("feature:android.software.leanback" !in features &&
-                "feature:android.hardware.type.television" !in features))
-            error("O dispositivo não foi confirmado como Android TV. Operação bloqueada.")
+    private suspend fun verifyTv(session: tv.cleanyour.core.session.TvSession) {
+        check(TvInteractiveCommands.isTv(session)) { "O dispositivo não foi confirmado como Android TV. Operação bloqueada." }
     }
-
-    @OptIn(RawShell::class)
     suspend fun recent(graph: AppGraph, id: TvId): List<String> = withContext(Dispatchers.IO) {
         val s = graph.access.live(id) ?: error("TV desconectada.")
         val hold = s.hold()
         try {
-            verifyTv(graph, id)
-            val response = s.exec(ShellLine("dumpsys activity recents"), READ)
+            verifyTv(s)
+            val response = TvInteractiveCommands.recents(s)
             if (response.exit != 0 || response.truncated) error("A TV não disponibilizou as tarefas recentes completas.")
             recentFrom(response.stdout)
         } finally { hold.close() }
     }
-
-    @OptIn(RawShell::class)
     suspend fun measure(graph: AppGraph, id: TvId): Metrics = withContext(Dispatchers.IO) {
         val s = graph.access.live(id) ?: error("TV desconectada.")
         val hold = s.hold()
         try {
-            verifyTv(graph, id)
-            val disk = s.exec(ShellLine("df -k /data"), READ)
-            val memory = s.exec(ShellLine("cat /proc/meminfo"), READ)
+            verifyTv(s)
+            val disk = TvInteractiveCommands.disk(s)
+            val memory = TvInteractiveCommands.memory(s)
             if (disk.exit != 0 || memory.exit != 0 || disk.truncated || memory.truncated)
                 error("As métricas não estão disponíveis neste firmware.")
             val (total, free) = parseDisk(disk.stdout) ?: error("Formato de armazenamento não reconhecido.")
@@ -103,17 +85,14 @@ internal object TvTools {
             Metrics(total, free, ram)
         } finally { hold.close() }
     }
-
-    @OptIn(RawShell::class)
     suspend fun open(graph: AppGraph, id: TvId, packageName: String): String = withContext(Dispatchers.IO) {
         require(validPackage(packageName)) { "Identificador do aplicativo inválido." }
         val s = graph.access.live(id) ?: error("TV desconectada.")
         val hold = s.hold()
         try {
-            verifyTv(graph, id)
-            val r = s.exec(ShellLine("monkey -p " + packageName + " -c android.intent.category.LAUNCHER 1"),
-                ExecSpec(timeoutMs = 12000, idleTimeoutMs = 6000, stdoutCap = 4096, retry = RetryClass.NEVER))
-            if (r.exit != 0 || r.stdout.contains("No activities found", true) ||
+            verifyTv(s)
+            val r = TvInteractiveCommands.launch(s, packageName)
+            if (r.exit != 0 || r.truncated || r.stdout.contains("No activities found", true) ||
                 r.stderr.contains("No activities found", true))
                 "A TV não conseguiu iniciar esse aplicativo."
             else "Abertura solicitada à TV. A posição do vídeo depende do próprio aplicativo."

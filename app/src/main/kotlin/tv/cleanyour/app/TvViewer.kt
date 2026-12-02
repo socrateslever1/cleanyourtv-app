@@ -55,14 +55,11 @@ import tv.cleanyour.adb.session.AdbTvSession
 import tv.cleanyour.core.flows.AccessResult
 import tv.cleanyour.core.flows.RemoteKey
 import tv.cleanyour.core.flows.mapRemoteTouch
-import tv.cleanyour.core.model.RawShell
 import tv.cleanyour.core.model.Endpoint
 import tv.cleanyour.core.model.RemoteDir
 import tv.cleanyour.core.model.RemotePath
-import tv.cleanyour.core.model.ShellLine
+import tv.cleanyour.core.engine.TvInteractiveCommands
 import tv.cleanyour.core.model.TvId
-import tv.cleanyour.core.session.ExecSpec
-import tv.cleanyour.core.session.RetryClass
 import tv.cleanyour.core.session.TvSession
 
 /** Bounded screenshot preview, not a low-latency video stream. */
@@ -88,8 +85,6 @@ internal fun validatedRemoteText(value: String): String? {
             it in '0'..'9' || it == ' ' || it in "._@,-" }) return null
     return value.replace(" ", "%s")
 }
-
-@OptIn(RawShell::class)
 @Composable
 internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -139,8 +134,6 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
     val remoteFile = remember(tvId, retry) {
         RemotePath(RemoteDir.TMP, listOf("viewer-" + java.util.UUID.randomUUID().toString() + ".png"))
     }
-    val runSpec = remember { ExecSpec(timeoutMs = 7000, idleTimeoutMs = 5000, stdoutCap = 4096,
-        stderrCap = 1024, retry = RetryClass.NEVER) }
 
     // Prefer actual H.264 video on Chromecast/Google TV that permits screenrecord.
     // Each recording ends at 150 s and is restarted; incompatible firmware
@@ -216,9 +209,13 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
             }
             return@LaunchedEffect
         }
-        session = connected
         val hold = connected.hold()
         try {
+            if (!withContext(Dispatchers.IO) { TvInteractiveCommands.isTv(connected) }) {
+                status = "Dispositivo não confirmado como Android TV."
+                return@LaunchedEffect
+            }
+            session = connected
             status = "Atualizando imagem…"
             var errors = 0
             var directCaptureAvailable = connected is AdbTvSession
@@ -240,16 +237,13 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
                         } else null
                         if (direct != null) direct else {
                             directCaptureAvailable = false
-                            val spec = ExecSpec(timeoutMs = 15000, idleTimeoutMs = 8000, stdoutCap = 1024)
-                            val remoteName = remoteFile.absolute
                             try {
-                                val result = connected.exec(ShellLine("mkdir -p ${RemoteDir.TMP.path} && screencap -p '$remoteName'"), spec)
+                                val result = TvInteractiveCommands.capture(connected, remoteFile)
                                 if (result.exit == 0) connected.pull(remoteFile, 16L * 1024 * 1024)?.let(::decodeTvFrame) else null
                             } finally {
                                 withContext(NonCancellable) {
                                     withTimeoutOrNull(3000) {
-                                        runCatching { connected.exec(ShellLine("rm -f '$remoteName'"),
-                                            ExecSpec(timeoutMs = 2500, idleTimeoutMs = 2000, stdoutCap = 1024)) }
+                                        runCatching { TvInteractiveCommands.removeCapture(connected, remoteFile) }
                                     }
                                 }
                             }
@@ -277,18 +271,18 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
         }
     }
 
-    fun submit(command: String) {
+    fun submit(action: suspend (TvSession) -> tv.cleanyour.core.session.ExecResult) {
         val s = session ?: return
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { s.exec(ShellLine(command), runSpec) }
-                if (result.exit != 0) status = "A TV recusou o comando."
+                val result = withContext(Dispatchers.IO) { action(s) }
+                if (result.exit != 0 || result.truncated) status = "A TV recusou o comando."
                 else refreshRequests.trySend(Unit)
             } catch (e: CancellationException) { throw e }
               catch (_: Exception) { status = "Não foi possível enviar o comando. Verifique a conexão." }
         }
     }
-    fun press(key: RemoteKey) { submit("input keyevent ${key.androidKeyCode}") }
+    fun press(key: RemoteKey) { submit { TvInteractiveCommands.key(it, key.androidKeyCode) } }
 
     Dialog(onDismissRequest = { bridgeSessionKey = null; onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -309,7 +303,7 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
                             val img = frame ?: return@detectTapGestures
                             val mapped = mapRemoteTouch(pos.x, pos.y, displaySize.width, displaySize.height,
                                 img.originalWidth, img.originalHeight) ?: return@detectTapGestures
-                            submit("input tap ${mapped.x} ${mapped.y}")
+                            submit { TvInteractiveCommands.tap(it, mapped.x, mapped.y) }
                         }
                     }, contentAlignment = Alignment.Center) {
                     if ((videoRequested && !videoFailed) || bridgeSessionKey != null) {
@@ -347,9 +341,8 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
                                     scope.launch {
                                         try {
                                             val key = BridgeClient.newKey()
-                                            val command = "am start -n tv.cleanyour.bridge/.MirrorActivity --es session_key $key"
                                             val result = withContext(Dispatchers.IO) {
-                                                session?.exec(ShellLine(command), runSpec)
+                                                session?.let { TvInteractiveCommands.startMirror(it, key) }
                                             }
                                             if (result?.exit == 0 && !result.truncated) {
                                                 bridgeSessionKey = key
@@ -406,7 +399,7 @@ internal fun TvViewerDialog(graph: AppGraph, tvId: TvId, onInstallBridge: () -> 
                     modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Button(onClick = {
                     val sanitized = validatedRemoteText(input) ?: return@Button
-                    submit("input text '$sanitized'")
+                    submit { TvInteractiveCommands.text(it, sanitized) }
                     input = ""
                 }, enabled = session != null && validatedRemoteText(input) != null) { Text("Enviar texto") }
                 if (session == null) {

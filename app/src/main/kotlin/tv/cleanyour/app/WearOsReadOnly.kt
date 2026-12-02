@@ -88,7 +88,7 @@ internal object WearOsReadOnly {
             when (val found = if (prompt) manager.open(endpoint, null) {} else manager.openWithoutPrompt(endpoint)) {
                 is OpenResult.Failed -> Inspection(Kind.UNAVAILABLE,
                     "Não foi possível verificar o dispositivo. Autorize a depuração ADB no relógio. " +
-                        "Para depuração sem fio moderna, use o pareamento por código.")
+                        WearOsWireless.UNAVAILABLE_MESSAGE)
                 is OpenResult.Ok -> {
                     val session = found.session
                     val spec = ExecSpec(timeoutMs = 10_000L, idleTimeoutMs = 6_000L,
@@ -302,7 +302,8 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                 }
                 TextButton(enabled = !busy, onClick = { scan++ }) { Text("Buscar novamente") }
                 Text("No relógio, abra Opções do desenvolvedor > Depuração sem fio. Selecione o dispositivo encontrado acima ou informe o endereço manualmente.")
-                Text("Conexão sem fio (Wear OS moderno)")
+                Text(WearOsWireless.UNAVAILABLE_MESSAGE)
+                Text("Conexão sem fio (temporariamente indisponível)")
                 OutlinedTextField(value = wirelessHost, onValueChange = {
                     wirelessHost = it.take(15); pairedHost = null; pairingCode = ""; snapshot = null
                     pairingPort = ""; connectionPort = ""
@@ -314,13 +315,12 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                     label = { Text("Código de seis dígitos") }, singleLine = true, enabled = !busy,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                TextButton(enabled = !busy && WearOsReadOnly.localIpv4(wirelessHost) &&
-                    WearOsWireless.port(pairingPort) != null && WearOsWireless.validCode(pairingCode),
+                TextButton(enabled = false,
                     onClick = { pairWireless() }) { Text("Parear relógio") }
                 OutlinedTextField(value = connectionPort, onValueChange = { connectionPort = it.filter { ch -> ch in '0'..'9' }.take(5) },
                     label = { Text("Porta de conexão (tela principal do relógio)") }, singleLine = true, enabled = !busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                TextButton(enabled = !busy && WearOsReadOnly.localIpv4(wirelessHost) && WearOsWireless.port(connectionPort) != null,
+                TextButton(enabled = false,
                     onClick = { WearOsWireless.port(connectionPort)?.let { pairedHost = null; connectWireless(wirelessHost.trim(), it) } }) {
                     Text("Conectar relógio")
                 }
