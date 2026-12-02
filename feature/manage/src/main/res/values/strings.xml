@@ -230,4 +230,22 @@
     <string name="manage_bridge_note">Install the optional TV companion and authorize each screen sharing session on the TV.</string>
     <string name="manage_tv_tools">TV tools and recent apps</string>
     <string name="manage_tv_tools_note">View recent tasks and compare storage before and after</string>
+    <string name="dashboard_devices">Your devices</string>
+    <string name="dashboard_choose">Choose the device you want to manage.</string>
+    <string name="dashboard_selected">✓ Selected</string>
+    <string name="dashboard_saved_tv">Saved TV</string>
+    <string name="dashboard_add">Add device</string>
+    <string name="dashboard_actions">Quick actions</string>
+    <string name="dashboard_choose_action">Select a device and choose an action.</string>
+    <string name="dashboard_no_device">Add or select a device to use the tools.</string>
+    <string name="dashboard_view">View TV screen</string>
+    <string name="dashboard_install">Install APK</string>
+    <string name="dashboard_tools">TV tools</string>
+    <string name="dashboard_clean">Quick clean-up</string>
+    <string name="dashboard_resume">Pick up where you left off</string>
+    <string name="dashboard_last_tv">Last selected TV</string>
+    <string name="dashboard_resume_action">Resume ›</string>
+    <string name="dashboard_background">In the background</string>
+    <string name="dashboard_background_note">Connection and management are available when needed.</string>
+    <string name="dashboard_advanced">Advanced management</string>
 </resources>

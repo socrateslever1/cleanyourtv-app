@@ -194,4 +194,22 @@
     <string name="manage_view_tv_note">Ver a tela e usar o controle remoto após autorizar a conexão. Atualização por capturas de imagem.</string>
     <string name="manage_tv_tools">Ferramentas da TV e aplicativos recentes</string>
     <string name="manage_tv_tools_note">Consultar tarefas recentes e comparar o armazenamento antes e depois</string>
+    <string name="dashboard_devices">Seus dispositivos</string>
+    <string name="dashboard_choose">Escolha o aparelho que deseja gerenciar.</string>
+    <string name="dashboard_selected">✓ Selecionado</string>
+    <string name="dashboard_saved_tv">TV salva</string>
+    <string name="dashboard_add">Adicionar dispositivo</string>
+    <string name="dashboard_actions">Ações rápidas</string>
+    <string name="dashboard_choose_action">Selecione um aparelho e escolha o que fazer.</string>
+    <string name="dashboard_no_device">Adicione ou selecione um dispositivo para usar as ferramentas.</string>
+    <string name="dashboard_view">Ver tela da TV</string>
+    <string name="dashboard_install">Instalar APK</string>
+    <string name="dashboard_tools">Ferramentas da TV</string>
+    <string name="dashboard_clean">Limpeza rápida</string>
+    <string name="dashboard_resume">Continuar de onde parei</string>
+    <string name="dashboard_last_tv">Última TV selecionada</string>
+    <string name="dashboard_resume_action">Retomar ›</string>
+    <string name="dashboard_background">Em segundo plano</string>
+    <string name="dashboard_background_note">Conexão e gerenciamento disponíveis quando necessários.</string>
+    <string name="dashboard_advanced">Gerenciamento avançado</string>
 </resources>
