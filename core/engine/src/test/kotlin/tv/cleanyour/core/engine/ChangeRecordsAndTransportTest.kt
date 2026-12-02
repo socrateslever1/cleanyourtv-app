@@ -108,12 +108,22 @@ class SingleCallSiteLintTest {
                 continue
             }
             if (path == "app/src/main/kotlin/tv/cleanyour/app/WearOsReadOnly.kt") {
-                // Explicit, bounded exception for the four fixed read-only Wear OS probes.
+                // Explicit, bounded exception for the fixed read-only Wear OS probes: six literal lines
+                // plus the two package listings, whose commands are constants that must stay read-only.
                 val expected = listOf("pm list features", "getprop ro.product.model",
-                    "getprop ro.build.version.release", "df -k /data")
+                    "getprop ro.build.version.release", "df -k /data", "dumpsys battery", "cat /proc/meminfo")
                 val actual = Regex("""ShellLine\("([^"]+)"\)""")
                     .findAll(text).map { it.groupValues[1] }.toList()
-                if (calls != 4 || actual != expected) offenders += "$path (Wear OS boundary violated)"
+                val inventoryRefs = Regex("""ShellLine\((WearInventorySnapshot\.\w+)\)""")
+                    .findAll(text).map { it.groupValues[1] }.toList()
+                val snapshot = File(root, "app/src/main/kotlin/tv/cleanyour/app/WearInventorySnapshot.kt").readText()
+                val inventoryReadOnly = listOf("THIRD_PARTY_COMMAND", "SYSTEM_COMMAND").all { name ->
+                    val value = Regex("const val $name = \"([^\"]+)\"").find(snapshot)?.groupValues?.get(1)
+                    value != null && value.startsWith("pm list packages ") && value.none { it in ";|&<>`\$()" }
+                }
+                if (calls != 8 || actual != expected || !inventoryReadOnly ||
+                    inventoryRefs != listOf("WearInventorySnapshot.THIRD_PARTY_COMMAND", "WearInventorySnapshot.SYSTEM_COMMAND"))
+                    offenders += "$path (Wear OS boundary violated)"
                 continue
             }
             if (allowed.none { path.startsWith(it) }) offenders += "$path ($calls)"
