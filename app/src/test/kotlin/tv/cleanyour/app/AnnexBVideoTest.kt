@@ -43,8 +43,9 @@ class AnnexBVideoTest {
     @Test
     fun rejectsOversizedTransportInput() {
         val framer = AnnexBVideo()
+        // MAX_CHUNK is 2 MiB (raised from 1 MiB in bacc5f7 for cross-device video compatibility).
         assertThrows(IllegalArgumentException::class.java) {
-            framer.accept(ByteArray(1024 * 1024 + 1))
+            framer.accept(ByteArray(2 * 1024 * 1024 + 1))
         }
     }
 

@@ -27,7 +27,7 @@ internal class AnnexBVideo {
     fun accept(chunk: ByteArray): List<ByteArray> {
         require(chunk.size <= MAX_CHUNK) { "video transport chunk too large" }
         if (pending.size() + chunk.size > MAX_NAL) {
-            throw IllegalStateException("H.264 NAL exceeded 1 MiB")
+            throw IllegalStateException("H.264 NAL exceeded 2 MiB")
         }
         pending.write(chunk)
         val src = pending.toByteArray()
@@ -49,7 +49,7 @@ internal class AnnexBVideo {
         }
         pending.reset()
         pending.write(src, at, src.size - at)
-        if (pending.size() > MAX_NAL) throw IllegalStateException("H.264 NAL exceeded 1 MiB")
+        if (pending.size() > MAX_NAL) throw IllegalStateException("H.264 NAL exceeded 2 MiB")
         return out
     }
 
