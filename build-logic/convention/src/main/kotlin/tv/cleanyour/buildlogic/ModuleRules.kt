@@ -103,7 +103,7 @@ object ModuleRules {
         ":feature:launcher" to androidCommon,
         ":feature:modules" to androidCommon,
         ":feature:backup" to androidCommon,
-        ":app" to androidCommon + "com.flyfishxu:kadb-android",
+        ":app" to androidCommon,
         ":benchmark" to androidCommon,
         ":tv:curtain" to emptySet(),
         ":tv:bridge" to emptySet(),

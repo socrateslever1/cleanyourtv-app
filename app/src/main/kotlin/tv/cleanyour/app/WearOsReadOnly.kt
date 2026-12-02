@@ -246,7 +246,7 @@ internal fun WearOsReadOnlyDialog(graph: AppGraph, onClose: () -> Unit) {
                     pairedHost = address
                     result = "Pareamento concluído. Aguardando a porta de conexão. Se ela não aparecer, informe a porta exibida na tela principal da depuração sem fio."
                 } else {
-                    result = "Pareamento não concluído. Gere um novo código no relógio e confirme a porta de pareamento."
+                    result = WearOsWireless.UNAVAILABLE_MESSAGE
                 }
             } finally { busy = false }
         }

@@ -63,10 +63,6 @@ work. The full licence texts are linked or included below.
      Licence: Bouncy Castle Licence (MIT style), https://www.bouncycastle.org/licence.html
      Copyright (c) 2000 to 2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org)
 
-   - Kadb Android, version 2.1.5 (Flyfish Studio), Apache-2.0.
-     https://github.com/flyfishxu/Kadb/tree/2.1.5
-     Used only by the read-only Wear OS wireless diagnostic.
-
    The exact versions are pinned in gradle/libs.versions.toml and verified by
    gradle/verification-metadata.xml; release builds also publish a CycloneDX SBOM.
 
