@@ -2,7 +2,7 @@ package tv.cleanyour.app
 
 /**
  * Turns `pm list packages` output into classified entries and builds the only command this
- * slice may ever issue: a reversible per-user uninstall of a user-installed package.
+ * slice may ever issue: a per-user uninstall of a user-installed package (not a backup or guaranteed reversible).
  *
  * Pure logic. The caller is responsible for running the command only after explicit user
  * confirmation, through the existing authorized ADB session.
@@ -36,7 +36,7 @@ internal object WearPackageInventory {
 
     /** Classified inventory, sorted so user-removable apps come first. */
     fun inventory(thirdParty: String, system: String): List<Entry> =
-        (parseThirdParty(thirdParty) + parseSystem(system))
+        (parseSystem(system) + parseThirdParty(thirdParty))
             .distinctBy { it.name }
             .map { Entry(it, WearPackagePolicy.classify(it)) }
             .sortedWith(compareByDescending<Entry> { it.verdict.category.ordinal }.thenBy { it.pkg.name })
@@ -47,7 +47,8 @@ internal object WearPackageInventory {
      * can reach a command.
      */
     fun uninstallCommand(entry: Entry): String? {
-        if (!WearPackagePolicy.removable(entry.verdict)) return null
+        if (entry.pkg.isSystem || !WearPackagePolicy.removable(entry.verdict) ||
+            !WearPackagePolicy.removable(WearPackagePolicy.classify(entry.pkg))) return null
         if (!packageName.matches(entry.pkg.name)) return null
         return "pm uninstall --user 0 ${entry.pkg.name}"
     }
