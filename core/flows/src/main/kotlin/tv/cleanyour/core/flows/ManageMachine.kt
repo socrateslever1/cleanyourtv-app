@@ -77,7 +77,6 @@ class ManageMachine(
     private data class Loaded(val cards: List<TvCard>)
     private data class Thumb(val tvId: TvId, val png: ByteArray?)
     private data class Reconnected(val ok: Boolean)
-    private data object Reconnecting
     private data class WizardHomeRead(val tvId: TvId, val applies: Boolean)
     private data class SwitchingHome(val on: Boolean)
     // 0.4.6: what the last connect read of each TV's Home said (WizardHome), for the cards.
@@ -165,25 +164,33 @@ class ManageMachine(
             state.copy(cards = event.cards, selected = selected, loading = false,
                 offline = cur != null && cur.debugging == DebugState.ON && cur.chip == ChipState.OFFLINE)
         }
-        is ManageIntent.Select -> state.copy(selected = event.tvId)
+        is ManageIntent.Select -> {
+            val card = state.cards.firstOrNull { it.id == event.tvId }
+            if (card == null || state.reconnecting || state.switchingHome || state.selected == card.id) state
+            else state.copy(selected = card.id, offline = card.chip == ChipState.OFFLINE)
+        }
+        ManageIntent.Reconnect -> if (state.current != null && !state.reconnecting && !state.switchingHome)
+            state.copy(reconnecting = true) else state
         is Thumb -> state.copy(cards = state.cards.map { if (it.id == event.tvId && event.png != null) it.copy(thumbnail = event.png) else it })
-        Reconnecting -> state.copy(reconnecting = true)
         is WizardHomeRead -> state.copy(cards = state.cards.map { if (it.id == event.tvId) it.copy(wizardHome = event.applies) else it })
         is SwitchingHome -> state.copy(switchingHome = event.on)
-        is Reconnected -> state.copy(reconnecting = false, offline = !event.ok && state.offline)
+        is Reconnected -> state.copy(reconnecting = false, offline = !event.ok)
         else -> state
     }
 
     override fun handle(event: Any, before: ManageState, after: ManageState) {
         val id = after.current?.id
         when (event) {
-            is ManageIntent.Select -> scope.launch { connected() }
+            is ManageIntent.Select -> if (before.selected != after.selected) scope.launch { connected() }
             ManageIntent.RefreshThumbnail -> scope.launch { thumbnail() }
-            ManageIntent.Reconnect -> if (id != null && !after.reconnecting) scope.launch {
-                send(Reconnecting)
-                val ok = d.access.session(id) is AccessResult.Ok
-                send(Reconnected(ok))
-                if (ok) connected()
+            ManageIntent.Reconnect -> if (id != null && !before.reconnecting && after.reconnecting) scope.launch {
+                var ok = false
+                try {
+                    ok = d.access.session(id) is AccessResult.Ok
+                    if (ok) connected()
+                } finally {
+                    send(Reconnected(ok))
+                }
             }
             ManageIntent.SwitchStockHomeOn -> if (id != null && !before.switchingHome && after.current?.wizardHome == true) scope.launch { switchStockHomeOn(id) }
             is ManageIntent.Open -> if (event.section != ManageSection.MODULES || d.store.addOns) id?.let { effect(ManageEffect.Navigate("${event.section.key}/${it.value}")) }

@@ -49,6 +49,7 @@ import tv.cleanyour.core.flows.AppSettingsIntent
 import tv.cleanyour.core.flows.AppSettingsState
 import tv.cleanyour.core.flows.LeftoversIntent
 import tv.cleanyour.core.flows.LeftoversState
+import tv.cleanyour.core.flows.ChipState
 import tv.cleanyour.core.flows.ManageIntent
 import tv.cleanyour.core.flows.ManageSection
 import tv.cleanyour.core.flows.ManageState
@@ -136,7 +137,7 @@ fun ManageScreen(state: ManageState, onIntent: (ManageIntent) -> Unit, modifier:
         // Painel inicial: escolha explícita do dispositivo antes de qualquer ação.
         Text("Seus dispositivos", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 24.dp))
-        Text("Escolha em qual aparelho deseja agir.", color = Color(0xFFC9C7D5), fontSize = 13.sp,
+        Text("Toque em outro aparelho para trocar o alvo. Reconecte se necessário.", color = Color(0xFFC9C7D5), fontSize = 13.sp,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -146,6 +147,7 @@ fun ManageScreen(state: ManageState, onIntent: (ManageIntent) -> Unit, modifier:
                 val selected = card.id == tv?.id
                 Card(
                     onClick = { if (!selected) onIntent(ManageIntent.Select(card.id)) },
+                    enabled = !state.reconnecting && !state.switchingHome,
                     modifier = Modifier.width(156.dp).height(116.dp),
                     shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(if (selected) 2.dp else 1.dp,
@@ -153,7 +155,7 @@ fun ManageScreen(state: ManageState, onIntent: (ManageIntent) -> Unit, modifier:
                     colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFF29213F) else Color(0xFF1B1C28)),
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (selected) "✓ Selecionado" else "TV salva",
+                        Text(if (selected) "✓ Selecionado" else if (card.chip == ChipState.OFFLINE) "Desconectado" else "Aparelho salvo",
                             color = if (selected) Color(0xFFBFA9FF) else Color(0xFFB2B0C4), fontSize = 11.sp)
                         Text(card.name, color = Color.White, fontWeight = FontWeight.Bold,
                             fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -164,6 +166,7 @@ fun ManageScreen(state: ManageState, onIntent: (ManageIntent) -> Unit, modifier:
             }
             Card(
                 onClick = { onIntent(ManageIntent.SetUpAnother) },
+                enabled = !state.reconnecting && !state.switchingHome,
                 modifier = Modifier.width(156.dp).height(116.dp),
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, Color(0xFF77718A)),
@@ -177,6 +180,9 @@ fun ManageScreen(state: ManageState, onIntent: (ManageIntent) -> Unit, modifier:
             }
         }
 
+        if (tv != null && tv.chip == ChipState.OFFLINE && !state.offline && !state.reconnecting) {
+            SecondaryButton("Conectar a " + tv.name, { onIntent(ManageIntent.Reconnect) }, Modifier.padding(top = 12.dp))
+        }
         Text("Ações rápidas", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 26.dp))
         Text("Selecione um aparelho e escolha o que fazer.", color = Color(0xFFC9C7D5),
@@ -198,6 +204,13 @@ fun ManageScreen(state: ManageState, onIntent: (ManageIntent) -> Unit, modifier:
                 // A limpeza abre o assistente existente, sem executar alterações imediatamente.
                 HomeActionTile("✦", "Limpeza rápida", Color(0xFF19424B),
                     { onIntent(ManageIntent.CleanAgain) }, Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeActionTile("◈", "Fundo e aparência", Color(0xFF3D2C59),
+                    { onIntent(ManageIntent.Open(ManageSection.HOME_SCREEN)) }, Modifier.weight(1f))
+                HomeActionTile("⚙", "Configurar aparelho", Color(0xFF283A50),
+                    { onIntent(ManageIntent.Open(ManageSection.TV_SETTINGS)) }, Modifier.weight(1f))
             }
             Text("Continuar de onde parei", color = Color.White, fontSize = 19.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 26.dp, bottom = 10.dp))

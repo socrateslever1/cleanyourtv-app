@@ -71,6 +71,9 @@ internal fun ColumnScope.LookMainPage(
     PicturePicker(pictureChoices(state, pictures, onPick != null), state.picture, { ch ->
         if (ch.action) onPick?.invoke() else onEdit(LookEdit.SelectPicture(ch.key))
     }, groupLabel = pictureTitle)
+    if (onPick != null) {
+        TertiaryButton(stringResource(R.string.cyt_look_picture_choose), onPick)
+    }
     // A photo under a glow gets one line and a one tap way out (review M3).
     val glowOn = state.preview?.let { it.glow != PreviewGlow.NONE } ?: false
     if (state.photo && glowOn && state.reads27) {

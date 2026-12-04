@@ -33,6 +33,17 @@ class TvToolsTest {
         assertNull(TvTools.parseDisk("Filesystem\n/dev/block 100 70 200 70% /data"))
     }
 
+    @Test fun legacyPackageListIsValidatedAndDeduplicated() {
+        assertEquals(listOf("com.example.a", "com.example.z"), TvTools.userPackages(
+            "package:com.example.z\npackage:com.example.a\npackage:com.example.z\npackage:bad;reboot\nerror"))
+    }
+
+    @Test fun legacyRamFallsBackToFreeWithoutInventingAvailableMemory() {
+        assertEquals(120L, TvTools.availableRam("MemFree: 120 kB\nMemTotal: 400 kB"))
+        assertEquals(200L, TvTools.availableRam("MemFree: 120 kB\nMemAvailable: 200 kB"))
+        assertNull(TvTools.availableRam("MemTotal: 400 kB"))
+    }
+
     @Test fun storageGuidanceDoesNotClaimAutomaticOptimization() {
         assertEquals(30, PhoneDiagnostics.Snapshot(70, 100, 0, 100).usedPercent)
         assertTrue(PhoneDiagnostics.Snapshot(1, 100, 0, 100).guidance().contains("Pouco espaço"))

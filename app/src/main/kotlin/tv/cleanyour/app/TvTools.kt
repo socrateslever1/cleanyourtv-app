@@ -55,12 +55,23 @@ internal object TvTools {
         return if (total > 0 && free in 0..total) total to free else null
     }
 
+    fun userPackages(output: String): List<String> = output.lineSequence()
+        .map { it.trim() }.filter { it.startsWith("package:") }
+        .map { it.removePrefix("package:") }.filter(::validPackage)
+        .distinct().sorted().take(200).toList()
+
+    fun availableRam(output: String): Long? {
+        RAM.find(output)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
+        // Old kernels may lack MemAvailable. MemFree is a conservative lower bound.
+        return Regex("""(?m)^MemFree:\s+(\d+)\s+kB\b""").find(output)?.groupValues?.get(1)?.toLongOrNull()
+    }
+
     data class Metrics(val total: Long, val free: Long, val ram: Long?) {
         fun summary(): String {
             fun gib(kib: Long) = String.format(Locale.forLanguageTag("pt-BR"),
                 "%.2f", kib / (1024.0 * 1024.0))
             return "Armazenamento livre: " + gib(free) + " de " + gib(total) +
-                " GiB. RAM disponível: " + (ram?.let { gib(it) + " GiB" } ?: "indisponível") + "."
+                " GiB. RAM disponível/livre: " + (ram?.let { gib(it) + " GiB" } ?: "indisponível") + "."
         }
     }
 
@@ -99,8 +110,40 @@ internal object TvTools {
             if (disk.exit != 0 || memory.exit != 0 || disk.truncated || memory.truncated)
                 error("As métricas não estão disponíveis neste firmware.")
             val (total, free) = parseDisk(disk.stdout) ?: error("Formato de armazenamento não reconhecido.")
-            val ram = RAM.find(memory.stdout)?.groupValues?.get(1)?.toLongOrNull()
+            val ram = availableRam(memory.stdout)
             Metrics(total, free, ram)
+        } finally { hold.close() }
+    }
+
+    @OptIn(RawShell::class)
+    suspend fun installed(graph: AppGraph, id: TvId): List<String> = withContext(Dispatchers.IO) {
+        val s = graph.access.live(id) ?: error("TV desconectada.")
+        val hold = s.hold()
+        try {
+            verifyTv(graph, id)
+            val response = s.exec(ShellLine("pm list packages -3"), READ)
+            if (response.exit != 0 || response.truncated) error("O firmware não forneceu uma lista completa.")
+            userPackages(response.stdout)
+        } finally { hold.close() }
+    }
+
+    @OptIn(RawShell::class)
+    suspend fun deviceInfo(graph: AppGraph, id: TvId): String = withContext(Dispatchers.IO) {
+        val s = graph.access.live(id) ?: error("TV desconectada.")
+        val hold = s.hold()
+        try {
+            verifyTv(graph, id)
+            val props = listOf("Fabricante" to "ro.product.manufacturer", "Modelo" to "ro.product.model",
+                "Android" to "ro.build.version.release", "API" to "ro.build.version.sdk",
+                "Arquitetura" to "ro.product.cpu.abi", "Patch de segurança" to "ro.build.version.security_patch")
+            val lines = mutableListOf<String>()
+            for ((label, prop) in props) {
+                val response = s.exec(ShellLine("getprop " + prop), READ)
+                val value = if (response.exit == 0 && !response.truncated)
+                    response.stdout.trim().filterNot { it.isISOControl() }.take(120) else ""
+                lines.add("$label: " + value.ifBlank { "indisponível" })
+            }
+            lines.joinToString("\n")
         } finally { hold.close() }
     }
 
@@ -168,6 +211,14 @@ internal fun TvToolsDialog(graph: AppGraph, tvId: TvId, onInstallApk: () -> Unit
                     TextButton(enabled = !busy, onClick = { confirm = pkg }) { Text("Abrir: " + pkg) }
                 }
                 HorizontalDivider()
+                Text("Compatibilidade com Android antigo")
+                TextButton(enabled = !busy, onClick = { launch {
+                    result = TvTools.deviceInfo(graph, tvId)
+                } }) { Text("Informações do aparelho e versão do Android") }
+                TextButton(enabled = !busy, onClick = { launch {
+                    apps = TvTools.installed(graph, tvId)
+                    result = if (apps.isEmpty()) "Nenhum aplicativo de usuário encontrado." else "Aplicativos instalados (até 200):"
+                } }) { Text("Listar aplicativos instalados") }
                 TextButton(enabled = !busy, onClick = { launch {
                     metrics = TvTools.measure(graph, tvId)
                     result = "Medição concluída. A variação de RAM não comprova ganho de desempenho."
