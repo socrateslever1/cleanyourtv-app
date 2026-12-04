@@ -15,6 +15,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Kadb's pinned SPAKE2 dependency is distributed through JitPack.
+        // Restrict this external repository to the exact required module.
+        exclusiveContent {
+            forRepository { maven { url = uri("https://jitpack.io") } }
+            filter { includeModule("com.github.Flyfish233", "spake2-java") }
+        }
     }
 }
 
