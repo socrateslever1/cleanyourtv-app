@@ -9,6 +9,12 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.zip.ZipFile
+import kotlinx.coroutines.CancellationException
+import tv.cleanyour.core.model.RawShell
+import tv.cleanyour.core.model.ShellLine
+import tv.cleanyour.core.session.ExecSpec
+import tv.cleanyour.core.session.RetryClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tv.cleanyour.core.model.BlobRef
@@ -25,10 +31,23 @@ internal object TvApkSideload {
     private const val MAX_BYTES = 250L * 1024L * 1024L
     data class Prepared(
         val file: File, val packageName: String, val version: String,
-        val minSdk: Int, val sha256: String, val size: Long
+        val minSdk: Int, val sha256: String, val size: Long, val abis: Set<String> = emptySet()
     ) {
         fun discard() { file.delete() }
     }
+
+    private val knownAbis = setOf("armeabi", "armeabi-v7a", "arm64-v8a", "x86", "x86_64", "mips", "mips64", "riscv64")
+    internal fun nativeAbi(path: String): String? {
+        val segments = path.split('/')
+        return if (segments.size == 3 && segments[0] == "lib" &&
+            segments[1] in knownAbis && segments[2].endsWith(".so")) segments[1] else null
+    }
+
+    internal fun deviceAbis(vararg values: String): Set<String> = values.flatMap { it.split(',') }
+        .map { it.trim() }.filter { it in knownAbis }.toSet()
+
+    internal fun compatible(apk: Set<String>, device: Set<String>): Boolean? =
+        if (apk.isEmpty()) true else if (device.isEmpty()) null else apk.any { it in device }
 
     @Suppress("DEPRECATION")
     suspend fun prepare(context: Context, uri: Uri): Prepared = withContext(Dispatchers.IO) {
@@ -62,25 +81,45 @@ internal object TvApkSideload {
                 !parsed.signingInfo?.apkContentsSigners.isNullOrEmpty()
                 else !parsed.signatures.isNullOrEmpty()
             if (!signed) error("APK não possui assinatura digital verificável.")
-            val minSdk = parsed.applicationInfo?.minSdkVersion ?: 1
+            val minSdk = parsed.applicationInfo?.minSdkVersion ?: error("Não foi possível identificar a API mínima do APK.")
+            val abis = ZipFile(file).use { zip ->
+                val found = mutableSetOf<String>()
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) nativeAbi(entries.nextElement().name)?.let { found.add(it) }
+                found.toSet()
+            }
             val hash = sha.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-            Prepared(file, parsed.packageName, parsed.versionName.orEmpty(), minSdk, hash, bytes)
+            Prepared(file, parsed.packageName, parsed.versionName.orEmpty(), minSdk, hash, bytes, abis)
         } catch (e: Exception) {
             file.delete()
             throw e
         }
     }
 
+    @OptIn(RawShell::class)
     suspend fun install(graph: AppGraph, tvId: TvId, apk: Prepared, progress: (Int)->Unit): String =
         withContext(Dispatchers.IO) {
             try {
                 val session = graph.access.live(tvId)
                     ?: return@withContext "TV desconectada. Reconecte o dispositivo escolhido antes de instalar."
                 if (session.identity.sdk < apk.minSdk)
-                    return@withContext "O APK exige Android ${apk.minSdk}, superior ao Android da TV (${session.identity.sdk})."
+                    return@withContext "O APK exige API ${apk.minSdk}; o aparelho possui API ${session.identity.sdk}."
                 val ref = BlobRef(Sha256(apk.sha256), apk.size, apk.file.absolutePath)
                 val hold = session.hold()
                 try {
+                    if (apk.abis.isNotEmpty()) {
+                        val spec = ExecSpec(timeoutMs = 5000, idleTimeoutMs = 3000, stdoutCap = 1024, retry = RetryClass.IDEMPOTENT_READ)
+                        val values = mutableListOf<String>()
+                        for (key in listOf("ro.product.cpu.abilist", "ro.product.cpu.abi", "ro.product.cpu.abi2")) {
+                            val response = session.exec(ShellLine("getprop " + key), spec)
+                            if (response.exit == 0 && !response.truncated) values.add(response.stdout)
+                        }
+                        when (compatible(apk.abis, deviceAbis(*values.toTypedArray()))) {
+                            false -> return@withContext "Arquitetura incompatível. APK: " + apk.abis.sorted().joinToString(", ")
+                            null -> return@withContext "Não foi possível confirmar a arquitetura do aparelho. Instalação interrompida por segurança."
+                            true -> Unit
+                        }
+                    }
                     when (val outcome = session.installStream(ref, apk.size) { transferred ->
                         progress(((transferred * 100L) / apk.size).toInt().coerceIn(0, 100))
                     }) {
@@ -88,6 +127,8 @@ internal object TvApkSideload {
                         is InstallOutcome.Failed -> "A TV recusou a instalação. Confira se o aplicativo é compatível e se já existe outra versão com assinatura diferente."
                     }
                 } finally { hold.close() }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 "Não foi possível concluir a instalação na TV. Verifique a conexão, o armazenamento disponível e a compatibilidade do APK."
             } finally {

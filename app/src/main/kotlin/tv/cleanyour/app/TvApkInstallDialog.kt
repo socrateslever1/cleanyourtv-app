@@ -62,7 +62,9 @@ internal fun TvApkInstallDialog(graph: AppGraph, tvId: TvId, onClose: () -> Unit
             onDismissRequest = { apk.discard(); onClose() },
             title = { Text(stringResource(R.string.tv_apk_confirm_title)) },
             text = { Text(stringResource(R.string.tv_apk_confirm_body,
-                apk.packageName, apk.version, apk.size / 1048576L, targetName)) },
+                apk.packageName, apk.version, apk.size / 1048576L, targetName) +
+                "\nAPI mínima: " + apk.minSdk + "\nArquitetura: " +
+                apk.abis.sorted().joinToString(", ").ifEmpty { "sem bibliotecas nativas identificadas" }) },
             confirmButton = {
                 TextButton(onClick = {
                     prepared = null

@@ -174,6 +174,7 @@ internal fun TvToolsDialog(graph: AppGraph, tvId: TvId, onInstallApk: () -> Unit
     var apps by remember(tvId) { mutableStateOf<List<String>>(emptyList()) }
     var metrics by remember(tvId) { mutableStateOf<TvTools.Metrics?>(null) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    var showCatalog by remember { mutableStateOf(false) }
 
     fun launch(action: suspend () -> Unit) {
         if (busy) return
@@ -186,6 +187,10 @@ internal fun TvToolsDialog(graph: AppGraph, tvId: TvId, onInstallApk: () -> Unit
         }
     }
 
+    if (showCatalog) {
+        TvAppCatalogDialog(onInstallApk = onInstallApk, onClose = { showCatalog = false })
+        return
+    }
     if (confirm != null) {
         val pkg = confirm!!
         AlertDialog(onDismissRequest = { if (!busy) confirm = null },
@@ -235,6 +240,9 @@ internal fun TvToolsDialog(graph: AppGraph, tvId: TvId, onInstallApk: () -> Unit
                 }
                 HorizontalDivider()
                 TextButton(enabled = !busy, onClick = onViewTv) { Text("Visualizar e controlar a TV") }
+                if (graph.store.flavour == "full") {
+                    TextButton(enabled = !busy, onClick = { showCatalog = true }) { Text("Explorar aplicativos") }
+                }
                 TextButton(enabled = !busy, onClick = onInstallApk) { Text("Instalar APK na TV") }
                 Text("Histórico de tarefas não equivale a histórico de vídeos. Não há retomada universal de reprodução.")
             }
