@@ -1,0 +1,49 @@
+name: Dependency checksum audit
+on:
+  push:
+    branches: ['audit/dependency-checksums']
+    paths: ['.github/workflows/dependency-checksum-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve exact pinned metadata and binaries without executing them
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, urllib.request, urllib.error, json
+          repos = {
+              'central': 'https://repo.maven.apache.org/maven2/',
+              'google': 'https://dl.google.com/dl/android/maven2/',
+              'jitpack': 'https://jitpack.io/',
+          }
+          components = [
+              ('central', 'org.bouncycastle', 'bcpkix-jdk18on', '1.86', 'jar'),
+              ('central', 'org.bouncycastle', 'bcutil-jdk18on', '1.86', 'jar'),
+              ('central', 'cafe.cryptography', 'curve25519-elisabeth', '0.1.0', 'jar'),
+              ('google', 'androidx.documentfile', 'documentfile', '1.1.0', 'aar'),
+              ('central', 'cafe.cryptography', 'ed25519-elisabeth', '0.1.0', 'jar'),
+              ('central', 'org.lsposed.hiddenapibypass', 'hiddenapibypass', '6.1', 'aar'),
+              ('central', 'com.flyfishxu', 'kadb-android', '2.1.5', 'aar'),
+              ('jitpack', 'com.github.Flyfish233', 'spake2-java', '1.1.1', 'jar'),
+          ]
+          for repo, group, artifact, version, binary in components:
+              prefix = repos[repo] + group.replace('.', '/') + '/' + artifact + '/' + version + '/'
+              for ext in ('pom', 'module', binary):
+                  name = artifact + '-' + version + '.' + ext
+                  try:
+                      with urllib.request.urlopen(prefix + name, timeout=35) as response:
+                          data = response.read(50 * 1024 * 1024 + 1)
+                      if len(data) > 50 * 1024 * 1024:
+                          raise ValueError('artifact too large')
+                      digest = hashlib.sha256(data).hexdigest()
+                      print('AUDIT ' + json.dumps(dict(group=group, artifact=artifact, version=version, file=name, sha256=digest, source=prefix+name)), flush=True)
+                  except urllib.error.HTTPError as error:
+                      if error.code != 404:
+                          raise
+                      print('ABSENT ' + prefix + name, flush=True)
+          PY
