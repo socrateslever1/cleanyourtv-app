@@ -57,18 +57,36 @@ android {
 
 // The TV Bridge is packaged as a separate, permanently signed APK in the
 // official full flavour. It never shares the phone application's identity.
-val bundleBridgeApk by tasks.registering(Copy::class) {
-    dependsOn(":tv:bridge:assembleRelease")
-    from(project(":tv:bridge").layout.buildDirectory.dir("outputs/apk/release")) {
-        include("*.apk")
-        rename { "CleanYourTVBridge.apk" }
+abstract class BundleBridgeApk : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apkDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        val apks = apkDirectory.get().asFile.listFiles()
+            ?.filter { it.isFile && it.extension == "apk" }.orEmpty()
+        check(apks.size == 1) { "Expected exactly one release Bridge APK; found ${apks.size}" }
+        val target = outputDirectory.file("bridge/CleanYourTVBridge.apk").get().asFile
+        check(target.parentFile.isDirectory || target.parentFile.mkdirs())
+        apks.single().copyTo(target, overwrite = true)
     }
-    into(layout.buildDirectory.dir("generated/bridge-assets/bridge"))
 }
 
-android.sourceSets.getByName("full").assets.srcDir(layout.buildDirectory.dir("generated/bridge-assets"))
-tasks.matching { it.name == "mergeFullReleaseAssets" }.configureEach {
-    dependsOn(bundleBridgeApk)
+val bundleBridgeApk = tasks.register<BundleBridgeApk>("bundleBridgeApk") {
+    dependsOn(":tv:bridge:assembleRelease")
+    apkDirectory.set(project(":tv:bridge").layout.buildDirectory.dir("outputs/apk/release"))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release").withFlavor("store" to "full")) { variant ->
+        // AGP 9.4 rejects Provider instances in the legacy Android SourceSet API.
+        // Wiring the task output through the Variant API also carries its dependency.
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleBridgeApk, BundleBridgeApk::outputDirectory)
+    }
 }
 
 dependencies {
