@@ -11,12 +11,9 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
-import tv.cleanyour.core.model.RawShell
-import tv.cleanyour.core.model.ShellLine
-import tv.cleanyour.core.session.ExecSpec
-import tv.cleanyour.core.session.RetryClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tv.cleanyour.core.engine.TvInteractiveCommands
 import tv.cleanyour.core.model.BlobRef
 import tv.cleanyour.core.model.Sha256
 import tv.cleanyour.core.model.TvId
@@ -96,7 +93,6 @@ internal object TvApkSideload {
         }
     }
 
-    @OptIn(RawShell::class)
     suspend fun install(graph: AppGraph, tvId: TvId, apk: Prepared, progress: (Int)->Unit): String =
         withContext(Dispatchers.IO) {
             try {
@@ -108,10 +104,9 @@ internal object TvApkSideload {
                 val hold = session.hold()
                 try {
                     if (apk.abis.isNotEmpty()) {
-                        val spec = ExecSpec(timeoutMs = 5000, idleTimeoutMs = 3000, stdoutCap = 1024, retry = RetryClass.IDEMPOTENT_READ)
                         val values = mutableListOf<String>()
                         for (key in listOf("ro.product.cpu.abilist", "ro.product.cpu.abi", "ro.product.cpu.abi2")) {
-                            val response = session.exec(ShellLine("getprop " + key), spec)
+                            val response = TvInteractiveCommands.abiProperty(session, key)
                             if (response.exit == 0 && !response.truncated) values.add(response.stdout)
                         }
                         when (compatible(apk.abis, deviceAbis(*values.toTypedArray()))) {

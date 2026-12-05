@@ -6149,6 +6149,9 @@
          </artifact>
       </component>
       <component group="com.flyfishxu" name="kadb-android" version="2.1.5">
+         <artifact name="kadb.aar">
+            <sha256 value="2a562bf75c64aff848ed4f6daec523248b8b117f0fc1f53935581a1856382862" origin="Upstream kadb-android-2.1.5.aar; Gradle module artifact name alias"/>
+         </artifact>
          <artifact name="kadb-android-2.1.5.aar">
             <sha256 value="2a562bf75c64aff848ed4f6daec523248b8b117f0fc1f53935581a1856382862" origin="SHA-256 of artifact retrieved from upstream repository in audit run 47450296136"/>
          </artifact>
