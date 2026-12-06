@@ -157,7 +157,8 @@ class SingleCallSiteLintTest {
         }
         assertEquals(emptyList(), offenders, "RawShell opted in outside the allowlist")
         // RFC-W2-1: `:adb:session` has exactly one opt-in, on `internal object SessionLines`, for its
-        // five constant lines (getprop, boot_id, pm path android, reboot, the push verify sha256sum).
+        // seven constant lines (getprop, boot_id, pm path android, reboot, the push verify sha256sum,
+        // and the two read-only screen captures screencap and screenrecord).
         assertEquals(emptyList(), sessionOffenders(session), "the :adb:session opt-in is SessionLines only")
         val renderer = File(root, "core/ops/src/main/kotlin/tv/cleanyour/core/ops/ShellRenderer.kt").readText()
         assertTrue(!renderer.contains("String.format") && !renderer.contains("\"sh -c") && !renderer.contains("\$(") && !renderer.contains("exec("), "no templating in the renderer")
@@ -172,13 +173,15 @@ class SingleCallSiteLintTest {
         assertTrue(sessionOffenders(listOf("adb/session/src/main/T.kt" to elsewhere)).isNotEmpty())
         val fileWide = "@file:OptIn(RawShell::class)\npackage x\n"
         assertTrue(sessionOffenders(listOf("adb/session/src/main/U.kt" to fileWide)).isNotEmpty())
-        val tooMany = "@OptIn(RawShell::class)\ninternal object SessionLines {\n" + (1..6).joinToString("") { "    val L$it = ShellLine(\"x\")\n" } + "}\n"
+        val tooMany = "@OptIn(RawShell::class)\ninternal object SessionLines {\n" + (1..8).joinToString("") { "    val L$it = ShellLine(\"x\")\n" } + "}\n"
         assertTrue(sessionOffenders(listOf("adb/session/src/main/S.kt" to tooMany)).isNotEmpty())
+        val seven = "@OptIn(RawShell::class)\ninternal object SessionLines {\n" + (1..7).joinToString("") { "    val L$it = ShellLine(\"x\")\n" } + "}\n"
+        assertEquals(emptyList(), sessionOffenders(listOf("adb/session/src/main/S.kt" to seven)))
     }
 
     // Every file of :adb:session main that mentions RawShell: the module holds exactly one opt-in in
     // all, written `@OptIn(RawShell::class)` right above `internal object SessionLines`, never a
-    // file-wide opt-in or a propagating `@RawShell`, and that file builds at most five lines.
+    // file-wide opt-in or a propagating `@RawShell`, and that file builds at most seven lines.
     private fun sessionOffenders(files: List<Pair<String, String>>): List<String> {
         val out = mutableListOf<String>()
         var optIns = 0
@@ -189,7 +192,7 @@ class SingleCallSiteLintTest {
             optIns += all
             if (all != onObject) out += "$path: an opt-in outside SessionLines"
             if (Regex("(^|\\s)@RawShell\\b").containsMatchIn(text)) out += "$path: a propagating @RawShell"
-            if (onObject > 0 && Regex("\\bShellLine\\(").findAll(text).count() > 5) out += "$path: more than five session lines"
+            if (onObject > 0 && Regex("\\bShellLine\\(").findAll(text).count() > 7) out += "$path: more than seven session lines"
         }
         if (optIns > 1) out += "$SESSION_MAIN: $optIns opt-ins, one allowed"
         return out

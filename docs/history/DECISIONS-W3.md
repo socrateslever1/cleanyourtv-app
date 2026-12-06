@@ -58,9 +58,14 @@ coordinator must carry into PRODUCT-SPEC are in `RFCS.md`.
   Tests: `EngineTest.aRebootPlanIsJournaledAndNotGated`, the planner test above.
 - D-W3-6 (RFC-W2-1) The single-call-site lint admits `:adb:session`'s one opt-in: in
   `adb/session/src/main/` exactly one `@OptIn(RawShell::class)` in all, directly on
-  `internal object SessionLines`, no file-wide opt-in, no propagating `@RawShell`, and at most five
+  `internal object SessionLines`, no file-wide opt-in, no propagating `@RawShell`, and at most seven
   `ShellLine(` constructions in that file (comments ignored). W2's `Support.kt` meets it as it
-  stands on w2. Tests: `SingleCallSiteLintTest.shellLinesAreBuiltOnlyByTheRendererTheProbeAndThePlanCodec`,
+  stands on w2. Amendment (2026-12-05): the two read-only screen captures (`screencap -p`,
+  `screenrecord --output-format=h264 --size 1280x720 --bit-rate 1800000 --time-limit 150 -`) joined
+  `SessionLines` as fixed literals, raising the bound from five to seven; the two `@OptIn` that
+  `AdbTvSession.streamScreenH264` and `AdbTvSession.captureScreenPng` carried since 02/11 are
+  removed, so the module keeps exactly one opt-in. Tests:
+  `SingleCallSiteLintTest.shellLinesAreBuiltOnlyByTheRendererTheProbeAndThePlanCodec`,
   `SingleCallSiteLintTest.theSessionLinesRuleAcceptsOneOptInAndRefusesAnyOther`.
 
 ## The Low findings

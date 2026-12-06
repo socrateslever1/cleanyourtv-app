@@ -306,11 +306,10 @@ class AdbTvSession internal constructor(
      * restarts only successful sessions and falls back to PNG screenshots if
      * recording or decoding is unavailable. Cancelling closes the stream.
      */
-    @OptIn(tv.cleanyour.core.model.RawShell::class)
     suspend fun streamScreenH264(onChunk: suspend (ByteArray) -> Unit): Boolean {
         val c = connection?.takeUnless { it.isClosed }
             ?: throw AdbException(AdbError.Transport.Closed)
-        val command = ShellLine("screenrecord --output-format=h264 --size 1280x720 --bit-rate 1800000 --time-limit 150 -")
+        val command = SessionLines.SCREENRECORD_H264
         val stream = c.openBounded(AdbService.ShellV2(command), 5_000)
         try {
             return withTimeout(160_000) {
@@ -345,11 +344,10 @@ class AdbTvSession internal constructor(
      * from devices that send malformed or unbounded output. Returning null
      * allows the caller to fall back to the older file-based capture method.
      */
-    @OptIn(tv.cleanyour.core.model.RawShell::class)
     suspend fun captureScreenPng(maxBytes: Int = 8 * 1024 * 1024): ByteArray? {
         require(maxBytes in 1024..(16 * 1024 * 1024))
         return call(RetryClass.IDEMPOTENT_READ) { conn ->
-            val stream = conn.openBounded(AdbService.ShellV2(ShellLine("screencap -p")), 3_000)
+            val stream = conn.openBounded(AdbService.ShellV2(SessionLines.SCREENCAP_PNG), 3_000)
             try {
                 bounded(10_000, "screencap-total") {
                     val reader = AdbStreamReader(stream)

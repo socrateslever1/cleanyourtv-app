@@ -31,6 +31,6 @@ class PairingStepsTest {
         rule.onNodeWithText("The PC pairing does not authorize the phone", substring = true).assertExists()
         rule.onNodeWithText("legacy ADB without the transport encryption", substring = true).assertExists()
         rule.onNodeWithText("adb mdns services", substring = true).assertExists()
-        rule.onNodeWithText("not the TLS port", substring = true).assertExists()
+        rule.onNodeWithText("NOT the TLS port", substring = true).assertExists()
     }
 }
