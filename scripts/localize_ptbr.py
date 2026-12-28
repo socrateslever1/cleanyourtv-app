@@ -233,9 +233,25 @@ def translated_by_service(s):
     global NETWORK_ERRORS, NETWORK_BLOCKED
     if NETWORK_BLOCKED:
         return None
+    # Erros de rede do serviço são passageiros (limite de taxa, conexão cortada):
+    # tentar de novo com espera crescente antes de dar o texto como não traduzido,
+    # para que uma falha isolada não bloqueie a publicação do APK.
+    payload = None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=6) as reply:
+                payload = json.load(reply)
+            break
+        except Exception:
+            if attempt < 3:
+                time.sleep(1.5 * (attempt + 1))
+    if payload is None:
+        with NETWORK_LOCK:
+            NETWORK_ERRORS += 1
+            if NETWORK_ERRORS >= 12:
+                NETWORK_BLOCKED = True
+        return None
     try:
-        with urllib.request.urlopen(request, timeout=6) as reply:
-            payload = json.load(reply)
         result = "".join(p[0] for p in payload[0] if p and p[0])
         for idx, item in enumerate(protected):
             marker = "CZZKEEP" + str(idx) + "ZZC"
@@ -248,10 +264,6 @@ def translated_by_service(s):
             return None
         return result
     except Exception:
-        with NETWORK_LOCK:
-            NETWORK_ERRORS += 1
-            if NETWORK_ERRORS >= 12:
-                NETWORK_BLOCKED = True
         return None
 
 def matching_brace(text, i):
@@ -387,12 +399,14 @@ def run(root, report_path, strict=False):
                     # permanecer. Traduções versionadas (native) e o vocabulário fixo
                     # (BY_KEY) são revisados e nunca passam por este crivo: um nome
                     # próprio como "Clean Your TV: MIT" é igual nos dois idiomas e o
-                    # gerador não pode descartá-lo a cada execução.
+                    # gerador não pode descartá-lo a cada execução. Variáveis como
+                    # {next} não são texto: um valor feito só delas e de pontuação,
+                    # como "{first}, {next}", é igual em qualquer idioma.
                     if not from_native and key not in BY_KEY and value.strip() == raw.strip() and re.search(
                         r"\b(?:the|your|you|this|that|with|from|without|please|have|are|"
                         r"settings|checking|install|update|download|connected|waiting|"
                         r"failed|ready|cancel|done|back|next|continue|try|start|skip)\b",
-                        raw, re.IGNORECASE
+                        FORMAT.sub(" ", raw), re.IGNORECASE
                     ):
                         raise ValueError("texto de interface ainda em inglês")
                     if key == "customise_dock_row_rows":
