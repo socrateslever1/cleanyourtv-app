@@ -217,6 +217,22 @@ def quote_xml(s):
     # Android XML requires a backslash before literal apostrophes.
     return escape(s.replace("'", "\\'"), {'"': "&quot;"})
 
+def keep_spacing(source, result):
+    # O serviço apaga espaços em volta dos marcadores e nas pontas de cada trecho
+    # ("Version {version} is ready" vira "Versão{version}está pronto"). Repor o
+    # espaço onde o original tinha, sem acrescentar onde não havia.
+    for ph in set(FORMAT.findall(source)):
+        if ph in ("\\n", "\\t"):
+            continue
+        spots = [m.start() for m in re.finditer(re.escape(ph), source)]
+        if any(i > 0 and source[i - 1].isspace() for i in spots):
+            result = re.sub(r"(?<=[\w.,:;!?)])" + re.escape(ph), " " + ph, result)
+        if any(i + len(ph) < len(source) and source[i + len(ph)].isspace() for i in spots):
+            result = re.sub(re.escape(ph) + r"(?=[\w(])", ph + " ", result)
+    lead = source[:len(source) - len(source.lstrip())]
+    trail = source[len(source.rstrip()):]
+    return lead + result.strip() + trail
+
 def translated_by_service(s):
     if not s.strip() or not re.search(r"[A-Za-z]", s):
         return s
@@ -258,6 +274,7 @@ def translated_by_service(s):
             result = re.sub(re.escape(marker), lambda _m, x=item: x, result, flags=re.I)
         if TOKEN.search(result):
             return None
+        result = keep_spacing(s, result)
         if sorted(FORMAT.findall(result)) != sorted(FORMAT.findall(s)):
             return None
         if not result.strip():
