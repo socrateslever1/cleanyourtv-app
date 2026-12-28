@@ -53,6 +53,14 @@ android {
     lint {
         textReport = true
     }
+    // Bouncy Castle ships the same META-INF/LICENSE.md in bcprov, bcpkix and bcutil (pinned in
+    // 4878c258 for the Kadb/SPAKE2 ADB transport); the merge fails on the duplicate. The licence
+    // text is not lost: the app names it in its own licences screen (appsettings_licence_bouncycastle).
+    packaging {
+        resources {
+            excludes += "META-INF/LICENSE.md"
+        }
+    }
 }
 
 // The TV Bridge is packaged as a separate, permanently signed APK in the

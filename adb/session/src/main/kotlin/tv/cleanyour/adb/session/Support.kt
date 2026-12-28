@@ -59,15 +59,21 @@ object SessionConfig {
     const val PUSH_MODE = 0x1A4   // 0644
 }
 
-// The constant read-only lines the session itself sends (R0: 12, D37, boot wait, push verify).
-// This @RawShell opt-in is the one outside :core:ops and :core:probe apart from the Plan codec;
-// RFC-W2-1 in DECISIONS-W2.md lists it for W3's single-call-site lint.
+// The constant read-only lines the session itself sends (R0: 12, D37, boot wait, push verify,
+// the two read-only screen captures). This @RawShell opt-in is the one outside :core:ops and
+// :core:probe apart from the Plan codec; RFC-W2-1 in DECISIONS-W2.md lists it for W3's
+// single-call-site lint.
 @OptIn(RawShell::class)
 internal object SessionLines {
     val GETPROP = ShellLine("getprop")
     val BOOT_ID = ShellLine("cat /proc/sys/kernel/random/boot_id")
     val PM_PATH_ANDROID = ShellLine("pm path android")
     val REBOOT = ShellLine("reboot")
+
+    // The two fixed screen captures, read-only and argument-free: a PNG frame over the binary-clean
+    // shell v2 stream, and one bounded H.264 session (AOSP limit 180 s; 150 s here).
+    val SCREENCAP_PNG = ShellLine("screencap -p")
+    val SCREENRECORD_H264 = ShellLine("screenrecord --output-format=h264 --size 1280x720 --bit-rate 1800000 --time-limit 150 -")
 
     // RemotePath admits [A-Za-z0-9._-] segments under a fixed root, so the quoted path is inert.
     fun sha256sum(path: RemotePath): ShellLine = ShellLine("sha256sum '${path.absolute}'")

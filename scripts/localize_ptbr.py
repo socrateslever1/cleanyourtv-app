@@ -378,12 +378,17 @@ def run(root, report_path, strict=False):
             try:
                 if entry.tag == "string":
                     raw = unescape_android("".join(entry.itertext()))
+                    from_native = key in native.get(module, {})
                     value = native.get(module, {}).get(key) or BY_KEY.get(key) or translate(raw)
                     if not value:
                         raise ValueError("translation unavailable")
-                    # Rejeitar traduções que silenciosamente conservaram ações inglesas.
-                    # Termos de marcas como Android TV, Wear OS e Wi-Fi podem permanecer.
-                    if value.strip() == raw.strip() and re.search(
+                    # Rejeitar traduções automáticas que silenciosamente conservaram ações
+                    # inglesas. Termos de marcas como Android TV, Wear OS e Wi-Fi podem
+                    # permanecer. Traduções versionadas (native) e o vocabulário fixo
+                    # (BY_KEY) são revisados e nunca passam por este crivo: um nome
+                    # próprio como "Clean Your TV: MIT" é igual nos dois idiomas e o
+                    # gerador não pode descartá-lo a cada execução.
+                    if not from_native and key not in BY_KEY and value.strip() == raw.strip() and re.search(
                         r"\b(?:the|your|you|this|that|with|from|without|please|have|are|"
                         r"settings|checking|install|update|download|connected|waiting|"
                         r"failed|ready|cancel|done|back|next|continue|try|start|skip)\b",
