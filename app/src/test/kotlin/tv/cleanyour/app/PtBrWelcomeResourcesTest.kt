@@ -16,7 +16,8 @@ class PtBrWelcomeResourcesTest {
     @Test fun telaInicialTemTraducoesNativasEmPtBr() {
         val context = PtBrContext.wrap(ApplicationProvider.getApplicationContext<Application>())
         assertEquals("Sua TV, mais organizada.", context.getString(ConnectR.string.welcome_title))
-        assertEquals("Começar", context.getString(ConnectR.string.welcome_start))
+        assertEquals("Escolher TV", context.getString(ConnectR.string.welcome_start))
+        assertEquals("Informar IP de outra TV", context.getString(ConnectR.string.picker_tertiary))
         assertEquals("Já configurei uma TV", context.getString(ConnectR.string.welcome_returning))
         assertEquals("Qual TV deseja configurar?", context.getString(ConnectR.string.picker_title))
         assertEquals("Nenhuma TV encontrada. A busca continua.",
