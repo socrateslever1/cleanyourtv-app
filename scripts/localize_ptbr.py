@@ -358,6 +358,11 @@ def run(root, report_path, strict=False):
             }
     # O volume de recursos exige tradução concorrente, mas limitada, para não
     # retardar desnecessariamente a compilação do APK.
+    # Traduções por texto de origem. Uma mudança no original invalida a entrada.
+    cache = Path(__file__).with_name("ptbr.json")
+    if cache.is_file():
+        for original, translated in json.loads(cache.read_text(encoding="utf-8")).items():
+            FIXED.setdefault(original, translated)
     candidates=set()
     for module in MODULES:
         source=root/module/"src/main/res/values/strings.xml"
