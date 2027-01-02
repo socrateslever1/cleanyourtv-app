@@ -3,6 +3,7 @@
 
 package tv.cleanyour.feature.connect
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.widthIn
@@ -129,37 +130,13 @@ private fun InlineCard(extras: SetupExtras, actions: SetupActions) {
     )
 }
 
-// S1 Welcome (D8, D19, D5): discovery is already running; the live line is the discovery chip.
-// Mockup 01: one promise, one action ("Start") and the "I've set up a TV before" link. Address entry
-// lives where S1b and UX 4.1 put it (Which TV?, the "No TV found yet" card) and on the door of a TV
-// Start went straight to ("Not this TV?"), not on Welcome (round 3).
+// Discovery remains active in Welcome while the chooser is open.
 @Composable
 fun WelcomeScreen(state: SetupState.Welcome, extras: SetupExtras, actions: SetupActions, onReturning: () -> Unit, modifier: Modifier = Modifier) {
     val found = state.found
-    var confirmTv by rememberSaveable { mutableStateOf(false) }
-    if (confirmTv && found.size == 1) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmTv = false },
-            title = { androidx.compose.material3.Text("Escolher dispositivo") },
-            text = {
-                androidx.compose.material3.Text(
-                    "Deseja configurar a TV ${displayName(found.single())}? " +
-                    "A conexão precisa ser autorizada no dispositivo. Nenhuma alteração será feita sem confirmação."
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    confirmTv = false
-                    actions.intent(SetupIntent.Start)
-                }) { androidx.compose.material3.Text("Usar esta TV") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    confirmTv = false
-                    actions.intent(SetupIntent.Open(Sheet.ADDRESS))
-                }) { androidx.compose.material3.Text("Escolher outra TV") }
-            }
-        )
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) {
+        TvChooser(found, actions, onDismiss = { choosing = false })
     }
     val line = when {
         found.size >= 2 -> msg(R.string.welcome_found_many, "count" to found.size)
@@ -181,9 +158,16 @@ fun WelcomeScreen(state: SetupState.Welcome, extras: SetupExtras, actions: Setup
                 // The live discovery line is pinned with Start, the button it speaks for, so it shows
                 // before the first tap on every phone height (mockup 01: "the live status chip says
                 // the TV is found before the first tap"); pinned like S3's safety line (R4-W8 H1).
-                DiscoveryChip(line, found = found.isNotEmpty(), modifier = Modifier.padding(bottom = 14.dp))
+                DiscoveryChip(
+                    line, found = found.isNotEmpty(),
+                    modifier = Modifier.padding(bottom = 14.dp).clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = stringResource(R.string.picker_title),
+                    ) { choosing = true },
+                )
                 ActionColumn {
-                    PrimaryButton(stringResource(R.string.welcome_start), { if (found.size == 1) confirmTv = true else actions.intent(SetupIntent.Start) })
+                    // Navigation only. Actual device selection and address submission stay guarded.
+                    PrimaryButton(stringResource(R.string.welcome_start), { choosing = true }, guardObscured = false)
                     TertiaryButton(stringResource(R.string.welcome_returning), onReturning)
                 }
             },
@@ -200,6 +184,48 @@ fun WelcomeScreen(state: SetupState.Welcome, extras: SetupExtras, actions: Setup
             ScreenTitle(stringResource(R.string.welcome_title), Modifier.padding(top = if (compact) 20.dp else 40.dp), size = TitleSize.DISPLAY)
             Lead(stringResource(R.string.welcome_body), Modifier.padding(top = 12.dp))
             InlineCard(extras, actions)
+        }
+    }
+}
+
+@Composable
+private fun TvChooser(found: List<FoundTv>, actions: SetupActions, onDismiss: () -> Unit) {
+    var selectedHost by remember { mutableStateOf<String?>(null) }
+    val selected = found.firstOrNull { it.host == selectedHost }
+    LaunchedEffect(selectedHost, selected?.host) {
+        if (selected == null) selectedHost = null
+    }
+    CytBottomSheet(onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SheetHeader(stringResource(R.string.picker_title), subtitle = stringResource(R.string.picker_footer))
+            TertiaryButton(stringResource(R.string.picker_tertiary), {
+                onDismiss()
+                actions.intent(SetupIntent.Open(Sheet.ADDRESS))
+            })
+            if (found.isEmpty()) {
+                Lead(stringResource(R.string.welcome_none_yet), Modifier.padding(top = 12.dp))
+                PrimaryButton(stringResource(R.string.door_next), {
+                    onDismiss()
+                    actions.intent(SetupIntent.Start)
+                }, Modifier.padding(top = 16.dp))
+            } else {
+                ChoiceList(
+                    found.map { tv -> ChoiceOption(tv.host, displayName(tv), subtitle = tv.host) },
+                    selected?.host,
+                    { selectedHost = it.key },
+                )
+                PrimaryButton(
+                    selected?.let { msg(R.string.picker_primary, "name" to displayName(it)) }
+                        ?: stringResource(R.string.picker_title),
+                    {
+                        selected?.let {
+                            actions.intent(SetupIntent.PickTv(it.host))
+                            onDismiss()
+                        }
+                    },
+                    Modifier.padding(top = 16.dp), enabled = selected != null,
+                )
+            }
         }
     }
 }

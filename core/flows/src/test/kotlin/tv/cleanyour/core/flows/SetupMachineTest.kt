@@ -110,6 +110,23 @@ class SetupMachineTest {
         assertEquals(0, h.discovery.activeCollectors)
     }
 
+    @Test fun welcomeCanChooseAnotherHostEvenWhenTheNamesMatch() = runTest(timeout = 30.seconds) {
+        val h = Harness()
+        val m = h.setup(backgroundScope)
+        h.discovery.emit(found())
+        settle()
+        m.dispatch(SetupIntent.PickTv("192.0.2.11"))
+        settle()
+        assertIs<SetupState.Welcome>(m.state.value)
+        assertEquals(1, h.discovery.activeCollectors)
+        h.discovery.emit(found(miTvFound.copy(host = "192.0.2.11")))
+        settle()
+        assertEquals(2, assertIs<SetupState.Welcome>(m.state.value).found.size)
+        m.dispatch(SetupIntent.PickTv("192.0.2.11"))
+        settle()
+        assertEquals("192.0.2.11", assertIs<SetupState.OpenDoor>(m.state.value).tv.host)
+    }
+
     @Test fun twoTvsOpenThePickerAndPickingOneOpensTheDoor() = runTest(timeout = 30.seconds) {
         val h = Harness()
         val m = h.setup(backgroundScope)

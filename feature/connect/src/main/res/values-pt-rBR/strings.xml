@@ -11,7 +11,7 @@
     <string name="welcome_found_one_noroom">TV encontrada: {name}</string>
     <string name="welcome_found_many">{count, plural, one {# TV encontrada} other {# TVs encontradas}}</string>
     <string name="welcome_none_yet">Nenhuma TV encontrada. A busca continua.</string>
-    <string name="welcome_start">Começar</string>
+    <string name="welcome_start">Escolher TV</string>
     <string name="welcome_returning">Já configurei uma TV</string>
     <string name="picker_title">Qual TV deseja configurar?</string>
     <string name="picker_body">Escolha o dispositivo antes de iniciar a conexão. Você precisará autorizar o acesso na TV.</string>
@@ -23,7 +23,7 @@
     <string name="picker_platform_fire_tv">Fire TV</string>
     <string name="picker_footer">O celular e a TV devem estar na mesma rede Wi-Fi.</string>
     <string name="picker_primary">Usar {name}</string>
-    <string name="picker_tertiary">Informar endereço da TV</string>
+    <string name="picker_tertiary">Informar IP de outra TV</string>
     <string name="address_title">Endereço da TV</string>
     <string name="address_body">Na TV, abra Configurações, depois Rede, e procure o endereço IP da conexão.</string>
     <string name="address_field_label">Endereço IP da TV</string>
